@@ -1,6 +1,6 @@
 <template>
   <div :class="[$style.toolbar, { [$style.fullscreen]: isFullscreen }, appSetting['common.controlBtnPosition'] == 'left' ? $style.controlBtnLeft : $style.controlBtnRight]">
-    <div v-if="rhineState.enabled" :class="$style.rhineBrand" aria-hidden="true">
+    <div v-if="rhineState.enabled" :class="$style.rhineBrand" data-rhine-part="brand" aria-hidden="true">
       <span :class="$style.rhineMark">R/L</span>
       <span :class="$style.rhineBrandCopy">
         <b>RHINE LAB</b>

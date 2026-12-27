@@ -116,6 +116,11 @@ export function drawArchiveLabel(
 const coverCache = new Map<string, Promise<HTMLImageElement | null>>()
 const coverLoaded = new Map<string, HTMLImageElement | null>()
 
+export function getCachedCover(url?: string | null): HTMLImageElement | null | undefined {
+  if (!url) return null
+  return coverLoaded.has(url) ? (coverLoaded.get(url) ?? null) : undefined
+}
+
 function upgradeCoverUrl(url: string): string | null {
   // Kuwo low-res album covers: /star/albumcover/120/ -> /500/
   if (/star\/albumcover\/(100|120|150|240)\//i.test(url)) {

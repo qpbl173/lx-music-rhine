@@ -664,8 +664,13 @@ function moveColumn(delta: number) {
   void refreshArchiveDeck().then(() => { syncStagePeriods() })
 }
 
+let lastTickSfxMs = 0
 function moveRow(delta: number) {
-  playRhineSfx('tick')
+  const nowMs = performance.now()
+  if (nowMs - lastTickSfxMs >= 55) {
+    lastTickSfxMs = nowMs
+    playRhineSfx('tick')
+  }
   const handle = getUnifiedStageHandle()
   if (handle) handle.stepSelection(0, delta)
   else selectCell(selectedLane.value, selectedRow.value + delta)
@@ -748,32 +753,53 @@ async function refreshSaved() {
 // Callout anchor positioning (direct style writes; no per-frame Vue renders)
 // ---------------------------------------------------------------------------
 
+let cachedRootLeft = 0
+let cachedRootTop = 0
+let cachedRootW = 1385
+let cachedRootH = 896
+let cachedCalloutW = 420
+let cachedCalloutH = 168
+let layoutObserver: ResizeObserver | null = null
+
+function measureLayoutCache() {
+  const root = rootRef.value
+  if (root) {
+    const rect = root.getBoundingClientRect()
+    cachedRootLeft = rect.left
+    cachedRootTop = rect.top
+    cachedRootW = rect.width || 1385
+    cachedRootH = rect.height || 896
+  }
+  const el = calloutRef.value
+  if (el) {
+    cachedCalloutW = el.offsetWidth || 420
+    cachedCalloutH = el.offsetHeight || 168
+  }
+}
+
 function handleAnchor(anchor: { x: number, y: number } | null) {
   const el = calloutRef.value
-  const root = rootRef.value
-  if (!el || !root) return
+  if (!el) return
   if (!anchor) {
     el.style.opacity = '0'
     return
   }
-  const rect = root.getBoundingClientRect()
-  const relX = anchor.x - rect.left
-  const relY = anchor.y - rect.top
-  const cw = el.offsetWidth || 420
-  const ch = el.offsetHeight || 168
-  let left = relX + Math.max(46, rect.width * 0.068)
+  const relX = anchor.x - cachedRootLeft
+  const relY = anchor.y - cachedRootTop
+  const cw = cachedCalloutW
+  const ch = cachedCalloutH
+  let left = relX + Math.max(46, cachedRootW * 0.068)
   let top = relY - ch * 0.44
-  if (left + cw > rect.width - 28) left = rect.width - cw - 28
+  if (left + cw > cachedRootW - 28) left = cachedRootW - cw - 28
   if (left < 28) left = 28
-  top = Math.max(96, Math.min(rect.height - ch - 148, top))
+  top = Math.max(96, Math.min(cachedRootH - ch - 148, top))
   el.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`
   el.style.opacity = '1'
 }
 
 function handleHoverTag(payload: HoverTagPayload | null) {
   const el = hoverTagRef.value
-  const root = rootRef.value
-  if (!el || !root) return
+  if (!el) return
   if (!payload) {
     el.style.opacity = '0'
     hoverTagTarget.value = null
@@ -783,13 +809,12 @@ function handleHoverTag(payload: HoverTagPayload | null) {
   if (!prev || prev.lane !== payload.lane || prev.slot !== payload.slot) {
     hoverTagTarget.value = { lane: payload.lane, slot: payload.slot }
   }
-  const rect = root.getBoundingClientRect()
   const w = el.offsetWidth || 220
   const h = el.offsetHeight || 60
-  const rawX = payload.x - rect.left - w * 0.5
-  const rawY = payload.y - rect.top - h - 14
-  const left = Math.max(14, Math.min(rect.width - w - 14, rawX))
-  const top = Math.max(76, Math.min(rect.height - h - 110, rawY))
+  const rawX = payload.x - cachedRootLeft - w * 0.5
+  const rawY = payload.y - cachedRootTop - h - 14
+  const left = Math.max(14, Math.min(cachedRootW - w - 14, rawX))
+  const top = Math.max(76, Math.min(cachedRootH - h - 110, rawY))
   el.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`
   el.style.opacity = '1'
 }
@@ -971,11 +996,18 @@ onMounted(async() => {
     }
   }, 9000)
   await nextTick()
+  measureLayoutCache()
+  if (typeof ResizeObserver !== 'undefined' && rootRef.value) {
+    layoutObserver = new ResizeObserver(() => { measureLayoutCache() })
+    layoutObserver.observe(rootRef.value)
+  }
   void mountStage()
 })
 
 onBeforeUnmount(() => {
   mounted = false
+  layoutObserver?.disconnect()
+  layoutObserver = null
   window.removeEventListener('keydown', onKeydown, true)
   window.removeEventListener('focus', onWindowFocus)
   window.removeEventListener('click', closeLane1Menu)

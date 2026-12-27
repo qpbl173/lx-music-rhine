@@ -1,5 +1,5 @@
 <template>
-  <div :class="$style.cluster" role="group" aria-label="Rhine appearance">
+  <div :class="$style.cluster" data-rhine-part="controls" role="group" aria-label="Rhine appearance">
     <RhineSwitch
       :model-value="rhineState.enabled"
       :aria-label="enabledLabel"

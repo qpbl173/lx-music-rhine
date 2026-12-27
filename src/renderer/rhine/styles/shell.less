@@ -97,7 +97,7 @@ html[data-rhine] #player {
 
 /* Always hide LX native ControlBtns while Rhine is active; the single global
    RhineWindowControls component owns top-right window actions. */
-html[data-rhine] #toolbar > [class*='control'] {
+html[data-rhine] [data-rhine-part='winbtns'] {
   display: none !important;
 }
 html[data-rhine] #toolbar {
@@ -159,22 +159,53 @@ html[data-rhine-stage='drawer'][data-rhine-drawer='closing'] #right {
   pointer-events: none;
   transition: opacity 200ms cubic-bezier(.4, 0, 1, 1), top 200ms cubic-bezier(.4, 0, 1, 1);
 }
-/* Eliminate dual-header clutter inside the ARCHIVE INDEX drawer: keep only
-   the search input in the inner #toolbar; outer .rhine-drawer__chrome owns
-   brand, tabs, drawer actions and real window controls. */
-html[data-rhine-stage='drawer'] #toolbar > [class*='rhineBrand'],
-html[data-rhine-stage='drawer'] #toolbar > [class*='cluster'],
-html[data-rhine-stage='drawer'] #toolbar > [class*='control'] {
+/* Eliminate dual-header clutter across ALL Rhine 2D modes (drawer, perf2d, fixed2d):
+   keep only the search input in inner #toolbar; outer .rhine-drawer__chrome owns
+   brand, tabs, mode actions, and real window controls. */
+html[data-rhine-stage='drawer'] [data-rhine-part='brand'],
+html[data-rhine-stage='drawer'] [data-rhine-part='controls'],
+html[data-rhine-stage='drawer'] [data-rhine-part='winbtns'],
+html[data-rhine-stage='perf2d'] [data-rhine-part='brand'],
+html[data-rhine-stage='perf2d'] [data-rhine-part='controls'],
+html[data-rhine-stage='perf2d'] [data-rhine-part='winbtns'],
+html[data-rhine-stage='fixed2d'] [data-rhine-part='brand'],
+html[data-rhine-stage='fixed2d'] [data-rhine-part='controls'],
+html[data-rhine-stage='fixed2d'] [data-rhine-part='winbtns'] {
   display: none !important;
 }
-html[data-rhine-stage='drawer'] #toolbar {
+html[data-rhine-stage='drawer'] #toolbar,
+html[data-rhine-stage='perf2d'] #toolbar,
+html[data-rhine-stage='fixed2d'] #toolbar {
   padding-left: 16px;
   padding-right: 16px;
   &::before { display: none; }
 }
-html[data-rhine-stage='drawer'] #toolbar > [class*='container'] {
+html[data-rhine-stage='drawer'] #toolbar > [class*='container'],
+html[data-rhine-stage='perf2d'] #toolbar > [class*='container'],
+html[data-rhine-stage='fixed2d'] #toolbar > [class*='container'] {
   width: 100% !important;
   max-width: 560px;
+}
+/* Align persistent 2D modes cleanly below the unified 48px .rhine-drawer__chrome bar. */
+html[data-rhine-stage='perf2d'] #left,
+html[data-rhine-stage='perf2d'] #right,
+html[data-rhine-stage='fixed2d'] #left,
+html[data-rhine-stage='fixed2d'] #right {
+  position: absolute;
+  top: 48px;
+  bottom: 0;
+  z-index: 10;
+}
+html[data-rhine-stage='perf2d'] #left,
+html[data-rhine-stage='fixed2d'] #left {
+  left: 0;
+  width: 72px;
+}
+html[data-rhine-stage='perf2d'] #right,
+html[data-rhine-stage='fixed2d'] #right {
+  left: 72px;
+  right: 0;
+  width: auto;
 }
 @media (max-width: 1040px) {
   html[data-rhine-stage='drawer'] #left {

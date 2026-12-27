@@ -15,7 +15,7 @@ import {
   SCAN_TO,
   type DecryptionFrame,
 } from './decryption'
-import { drawArchiveLabel, drawCoverSubstrate, loadCover, type ArchiveTrackInfo } from './label'
+import { drawArchiveLabel, drawCoverSubstrate, getCachedCover, loadCover, type ArchiveTrackInfo } from './label'
 import { ArchiveDrag, ArchivePlaneMomentum, type DragPosition, type DragProjection } from './archiveDrag'
 import { emitHoverTag, emitStageAnchor, type DetailOverlayRefs } from '../stageBridge'
 import type { RhineQuality } from '../theme'
@@ -384,6 +384,17 @@ export class RhineUnifiedStage {
 
   private info: ArchiveTrackInfo
   private coverToken = 0
+  private heroArtTimer = 0
+  private heroArtDirty = false
+  private lastDrawnLabelKey = ''
+  private lastDrawnCoverKey = ''
+  private pendingDragNav = false
+  private lastPulseMs = 0
+  private containerLeft = 0
+  private containerTop = 0
+  private wasMovingFast = false
+  private drawCoverCalls = 0
+  private maxFrameMs = 0
   private mode: 'overview' | 'detail' = 'overview'
   private loaded = false
   private active = false
@@ -911,6 +922,7 @@ export class RhineUnifiedStage {
       this.pitchFling = 0
       this.controller.restart()
       this.lastClarity = -1
+      this.flushHeroArt(true)
     } else {
       this.mode = 'overview'
       this.controller.restart()
@@ -934,11 +946,66 @@ export class RhineUnifiedStage {
 
   setHeroTrack(info: ArchiveTrackInfo) {
     this.info = info
-    this.drawHeroArt(null)
+    this.heroArtDirty = true
+    if (this.mode === 'detail') {
+      this.flushHeroArt(true)
+      return
+    }
+    this.scheduleOverviewHeroArt()
+  }
+
+  private scheduleOverviewHeroArt() {
+    window.clearTimeout(this.heroArtTimer)
+    this.heroArtTimer = window.setTimeout(() => {
+      this.heroArtTimer = 0
+      if (this.disposed) return
+      if (this.holdingArchive || this.archiveMomentum !== null) {
+        this.scheduleOverviewHeroArt()
+        return
+      }
+      this.flushHeroArt(false)
+    }, 150)
+  }
+
+  private flushHeroArt(includeCoverSubstrate: boolean) {
+    const info = this.info
+    const baseKey = `${info.index}|${info.name}|${info.singer}|${info.source}|${info.coverUrl ?? ''}`
+    const cached = getCachedCover(info.coverUrl)
     const token = ++this.coverToken
+
+    const renderWithImage = (img: HTMLImageElement | null) => {
+      if (this.disposed) return
+      const imgTag = img ? '1' : '0'
+      const labelKey = `${baseKey}|${imgTag}`
+      if (labelKey !== this.lastDrawnLabelKey) {
+        this.lastDrawnLabelKey = labelKey
+        drawArchiveLabel(this.labelCanvas, info, img)
+        if (this.labelTexture) this.labelTexture.needsUpdate = true
+      }
+      if (includeCoverSubstrate) {
+        const coverKey = `${baseKey}|${imgTag}`
+        if (coverKey !== this.lastDrawnCoverKey) {
+          this.lastDrawnCoverKey = coverKey
+          this.drawCoverCalls++
+          drawCoverSubstrate(this.heroCanvas, info, img)
+          if (this.coverTexture) this.coverTexture.needsUpdate = true
+        }
+      }
+      this.heroArtDirty = false
+    }
+
+    if (cached !== undefined) {
+      // Cache hit (image or confirmed null): draw exactly once, zero flash/double-upload!
+      renderWithImage(cached)
+      return
+    }
     void loadCover(info.coverUrl).then((image) => {
-      if (this.disposed || token !== this.coverToken || !image) return
-      this.drawHeroArt(image)
+      if (this.disposed || token !== this.coverToken) return
+      if (this.mode === 'overview' && (this.holdingArchive || this.archiveMomentum !== null)) {
+        this.scheduleOverviewHeroArt()
+        return
+      }
+      renderWithImage(image)
     })
   }
 
@@ -1028,8 +1095,8 @@ export class RhineUnifiedStage {
     const prevLane = this.targetLane
     const prevRow = this.targetRow
 
-    // Spawn an outgoing clone of the previous hero card so it smoothly drops back into its slot.
-    if (this.mode === 'overview' && this.loaded && this.lift.value > 0.004) {
+    // Spawn outgoing card only when not actively dragging at speed.
+    if (this.mode === 'overview' && this.loaded && this.lift.value > 0.004 && !this.holdingArchive) {
       this.spawnOutgoing(prevLane, prevRow, { ...this.lift })
       this.lift.value = 0
       this.lift.velocity = 0
@@ -1050,10 +1117,17 @@ export class RhineUnifiedStage {
       this.outgoing.splice(returningIdx, 1)
     }
 
-    // RhineLabUI baseline motion: lift & outward wave start simultaneously.
-    if (!reducedMotion()) this.emitPulse(nextLane, nextRow)
-    this.renderer.shadowMap.needsUpdate = true
-    this.writeStats()
+    // RhineLabUI baseline motion: lift & outward wave start simultaneously (throttled >= 90ms).
+    if (!reducedMotion()) {
+      const nowMs = performance.now()
+      if (nowMs - this.lastPulseMs >= 90) {
+        this.lastPulseMs = nowMs
+        this.emitPulse(nextLane, nextRow)
+      }
+    }
+    if (!this.holdingArchive && this.archiveMomentum === null) {
+      this.renderer.shadowMap.needsUpdate = true
+    }
   }
 
   private emitPulse(lane: number, row: number) {
@@ -1193,16 +1267,26 @@ export class RhineUnifiedStage {
     this.bokeh.setSize(Math.max(1, Math.floor(width * dpr)), Math.max(1, Math.floor(height * dpr)))
     this.camera.aspect = width / height
     this.camera.updateProjectionMatrix()
+    const rect = this.container.getBoundingClientRect()
+    this.containerLeft = rect.left
+    this.containerTop = rect.top
     this.sizeOverlayViewBox()
   }
 
   private readonly tick = (now: number) => {
     if (!this.running) return
     this.raf = requestAnimationFrame(this.tick)
+    const frameStart = performance.now()
     const reduced = reducedMotion()
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000))
     this.lastTime = now
     this.simTime += dt
+
+    // Flush batched drag navigation at most once per frame (never per raw pointermove).
+    if (this.pendingDragNav && this.dragTrack) {
+      this.pendingDragNav = false
+      this.navigatePlane(this.dragTrack)
+    }
 
     // Theme crossfade ---------------------------------------------------------
     if (Math.abs(this.themeCurrent - this.themeTarget) > 0.001) {
@@ -1420,12 +1504,22 @@ export class RhineUnifiedStage {
     this.emitAnchor()
     this.emitHoverTagFrame()
 
-    if (this.totalFrames % 2 === 0 && (this.outgoing.length > 0 || this.pulses.length > 0 || this.holdingArchive || this.archiveMomentum !== null || this.mode === 'detail')) {
+    const movingFast = this.holdingArchive || this.archiveMomentum !== null
+    if (movingFast) {
+      if (this.totalFrames % 4 === 0) this.renderer.shadowMap.needsUpdate = true
+    } else if (this.wasMovingFast) {
+      // Immediately sharpen shadows & flush deferred overview label art when glide settles.
+      this.renderer.shadowMap.needsUpdate = true
+      if (this.heroArtDirty && this.mode === 'overview') this.scheduleOverviewHeroArt()
+    } else if (this.totalFrames % 2 === 0 && (this.outgoing.length > 0 || this.pulses.length > 0 || this.mode === 'detail')) {
       this.renderer.shadowMap.needsUpdate = true
     }
+    this.wasMovingFast = movingFast
     this.renderFrame()
 
     this.options.onFrame?.(frameForUi, this.mode === 'detail' ? this.controller.clarity : 0, this.detail.value)
+    const frameMs = performance.now() - frameStart
+    if (frameMs > this.maxFrameMs && this.totalFrames > 10) this.maxFrameMs = frameMs
     this.totalFrames++
     this.frameCount++
     this.fpsAccum += dt
@@ -1435,7 +1529,7 @@ export class RhineUnifiedStage {
       this.fpsAccum = 0
     }
     this.statClock += dt
-    if (this.statClock >= 0.2) {
+    if (this.statClock >= 0.25) {
       this.statClock = 0
       this.writeStats(frameForUi)
     }
@@ -1459,7 +1553,6 @@ export class RhineUnifiedStage {
       entry.uniforms.clarity.value = clarity
       applyGlassClarity(entry.mat, entry.name, clarity)
     }
-    this.writeStats()
   }
 
   private applyTheme(amount: number) {
@@ -1735,12 +1828,11 @@ export class RhineUnifiedStage {
       }
       return
     }
-    const rect = this.container.getBoundingClientRect()
     this.tmpVec.set(0.35, this.hero.position.y + 2.55, 0.3)
     this.tmpVec.project(this.camera)
     emitStageAnchor({
-      x: (this.tmpVec.x * 0.5 + 0.5) * this.width + rect.left,
-      y: (-this.tmpVec.y * 0.5 + 0.5) * this.height + rect.top,
+      x: (this.tmpVec.x * 0.5 + 0.5) * this.width + this.containerLeft,
+      y: (-this.tmpVec.y * 0.5 + 0.5) * this.height + this.containerTop,
     })
     this.anchorVisible = true
   }
@@ -1771,7 +1863,6 @@ export class RhineUnifiedStage {
     const x = (cell.lane - this.selLane.value) * COLUMN_SPACING
     const z = (cell.row - this.selRow.value) * ROW_SPACING
     const y = FLOOR_Y + this.computeField(cell.lane, cell.row) + hover + 3.85
-    const rect = this.container.getBoundingClientRect()
     this.hoverTmp.set(x, y, z).project(this.camera)
     if (this.hoverTmp.z < -1 || this.hoverTmp.z > 1) {
       this.hideHoverTag()
@@ -1779,8 +1870,8 @@ export class RhineUnifiedStage {
     }
     const period = this.periodForLane(cell.lane)
     emitHoverTag({
-      x: (this.hoverTmp.x * 0.5 + 0.5) * this.width + rect.left,
-      y: (-this.hoverTmp.y * 0.5 + 0.5) * this.height + rect.top,
+      x: (this.hoverTmp.x * 0.5 + 0.5) * this.width + this.containerLeft,
+      y: (-this.hoverTmp.y * 0.5 + 0.5) * this.height + this.containerTop,
       lane: wrapIndex(cell.lane, CONTENT_LANES),
       slot: wrapIndex(cell.row, period),
     })
@@ -1815,19 +1906,11 @@ export class RhineUnifiedStage {
     const goalLane = Math.round(position.lane)
     const goalRow = Math.round(position.row)
     if (goalLane === this.targetLane && goalRow === this.targetRow) return
-    const fromLane = this.targetLane
-    const fromRow = this.targetRow
-    const steps = Math.min(24, Math.max(Math.abs(goalLane - fromLane), Math.abs(goalRow - fromRow)))
+    // Batch multi-step jumps into a single commit + single Vue callback.
     this.navigatingDrag = true
     try {
-      for (let i = 1; i <= steps; i++) {
-        const nextLane = Math.round(fromLane + ((goalLane - fromLane) * i) / steps)
-        const nextRow = Math.round(fromRow + ((goalRow - fromRow) * i) / steps)
-        if (nextLane !== this.targetLane || nextRow !== this.targetRow) {
-          this.commitSelectionCell(nextLane, nextRow)
-          this.options.onSelectCell?.(wrapIndex(nextLane, CONTENT_LANES), wrapIndex(nextRow, this.periodForLane(nextLane)))
-        }
-      }
+      this.commitSelectionCell(goalLane, goalRow)
+      this.options.onSelectCell?.(wrapIndex(goalLane, CONTENT_LANES), wrapIndex(goalRow, this.periodForLane(goalLane)))
     } finally {
       this.navigatingDrag = false
     }
@@ -1923,7 +2006,7 @@ export class RhineUnifiedStage {
       }
       this.selLane.value = this.dragTrack.lane
       this.selRow.value = this.dragTrack.row
-      this.navigatePlane(this.dragTrack)
+      this.pendingDragNav = true
       return
     }
     if (this.mode !== 'overview' || !this.loaded) return
@@ -1964,7 +2047,8 @@ export class RhineUnifiedStage {
     if (!steps) return
     const direction = Math.sign(this.wheelTotal)
     this.wheelTotal -= direction * steps * 100
-    for (let i = 0; i < steps; i++) this.stepSelection(0, direction)
+    // Jump directly to final wheel target in a single step commit.
+    this.stepSelection(0, direction * steps)
   }
 
   private onPointerUp(event: PointerEvent) {
@@ -2124,6 +2208,8 @@ export class RhineUnifiedStage {
       momentum: this.archiveMomentum?.motion.phase ?? 'idle',
       quality: this.qualityPreset,
       msaaSamples: this.composerTarget.samples,
+      drawCoverCalls: this.drawCoverCalls,
+      maxFrameMs: Number(this.maxFrameMs.toFixed(2)),
     })
   }
 
@@ -2153,6 +2239,8 @@ export class RhineUnifiedStage {
     canvas.removeEventListener('wheel', this.onWheelBound)
 
     this.clearOutgoing()
+    window.clearTimeout(this.heroArtTimer)
+    this.heroArtTimer = 0
     this.geometrySet.forEach((geometry) => { geometry.dispose() })
     this.materialSet.forEach((material) => { material.dispose() })
     this.textureSet.forEach((texture) => { texture.dispose() })

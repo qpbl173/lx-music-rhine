@@ -51,6 +51,7 @@ import { ref, computed, nextTick } from '@common/utils/vueTools'
 // import { currentStting } from './setting'
 import { useI18n } from '@renderer/plugins/i18n'
 import { useRoute } from '@common/utils/vueRouter'
+import { rhineState } from '@renderer/rhine/theme'
 
 import SettingBasic from './components/SettingBasic.vue'
 import SettingRhine from '@renderer/rhine/components/SettingRhine.vue'
@@ -115,7 +116,7 @@ export default {
         { id: 'SettingBackup', title: t('setting__backup') },
         { id: 'SettingOther', title: t('setting__other') },
         { id: 'SettingUpdate', title: t('setting__update') },
-        { id: 'SettingAbout', title: t('setting__about') },
+        { id: 'SettingAbout', title: rhineState.enabled ? '致谢' : t('setting__about') },
       ]
     })
 

@@ -1,35 +1,26 @@
 <template>
   <div v-if="rhineState.enabled" class="rhine-drawer-host">
-    <!-- fixed 2D / pure 2D mode: lightweight floating affordance back to the 3D array -->
-    <button
-      v-if="(rhineState.fixed2d || rhineState.perf2d) && !drawerOpen && !isShowPlayerDetail"
-      type="button"
-      class="rhine-fixed2d__return"
-      title="返回 3D 档案阵列主舞台"
-      @click="returnTo3d"
-    >
-      <span>← 返回 3D 阵列</span><kbd>3D</kbd>
-    </button>
-
-    <!-- ARCHIVE INDEX 2D work drawer: chrome + scrim only.
-         The real LX shell (#left / #right) is repositioned by shell.less while
-         html[data-rhine-stage="drawer"], so every existing 2D route, popup and
-         VirtualizedList keeps working unchanged and no second router-view mounts. -->
+    <!-- Unified 48px Rhine 2D header shared by:
+         1) temporary ARCHIVE INDEX drawer (drawerOpen)
+         2) pure 2D performance mode (rhineState.perf2d)
+         3) fixed 2D library mode (rhineState.fixed2d) -->
     <div
-      v-if="drawerOpen"
+      v-if="showUnifiedChrome"
       class="rhine-drawer"
-      :data-phase="stageUI.drawerPhase"
+      :class="{ 'is-persistent': isPersistent2d }"
+      :data-phase="isPersistent2d ? 'open' : stageUI.drawerPhase"
       role="dialog"
-      aria-modal="true"
+      :aria-modal="String(!isPersistent2d)"
       aria-label="ARCHIVE INDEX 曲库索引"
     >
-      <div class="rhine-drawer__scrim" aria-hidden="true" @click="requestClose" />
+      <div v-if="!isPersistent2d" class="rhine-drawer__scrim" aria-hidden="true" @click="requestClose" />
       <header class="rhine-drawer__chrome" @dblclick.self="toggleMaximize">
         <div class="rhine-drawer__title">
           <span class="rhine-drawer__lab">RHINE LAB</span>
           <i>/</i>
           <strong>ARCHIVE INDEX</strong>
           <em>曲库索引</em>
+          <span v-if="isPersistent2d" class="rhine-drawer__mode-badge">2D MODE</span>
         </div>
         <nav class="rhine-drawer__nav" aria-label="曲库视图">
           <button
@@ -48,12 +39,22 @@
           <button type="button" class="rhine-drawer__action rhine-drawer__action--primary" :disabled="!hasTrack" @click="openCurrentDetail">
             当前播放详情 <i>↗</i>
           </button>
-          <button type="button" class="rhine-drawer__action" :class="{ 'is-on': rhineState.fixed2d }" @click="toggleFixed2d">
-            {{ rhineState.fixed2d ? '返回 3D 阵列' : '固定 2D 曲库' }}
+          <button type="button" class="rhine-drawer__action" :title="rhineState.appearance === 'dark' ? '切换到亮色模式' : '切换到暗色模式'" @click="toggleRhineAppearance">
+            {{ rhineState.appearance === 'dark' ? 'DARK' : 'LIGHT' }}
           </button>
-          <button type="button" class="rhine-drawer__action rhine-drawer__action--back" aria-label="返回 3D 阵列 [ESC]" title="返回 3D 阵列（Esc）" @click="requestClose">
-            ← 返回 3D <kbd>ESC</kbd>
-          </button>
+          <template v-if="isPersistent2d">
+            <button type="button" class="rhine-drawer__action rhine-drawer__action--back" title="返回 3D 档案阵列主舞台" @click="returnTo3d">
+              ← 返回 3D 阵列 <kbd>3D</kbd>
+            </button>
+          </template>
+          <template v-else>
+            <button type="button" class="rhine-drawer__action" :class="{ 'is-on': rhineState.fixed2d }" @click="toggleFixed2d">
+              {{ rhineState.fixed2d ? '返回 3D 阵列' : '固定 2D 曲库' }}
+            </button>
+            <button type="button" class="rhine-drawer__action rhine-drawer__action--back" aria-label="返回 3D 阵列 [ESC]" title="返回 3D 阵列（Esc）" @click="requestClose">
+              ← 返回 3D <kbd>ESC</kbd>
+            </button>
+          </template>
         </div>
       </header>
     </div>
@@ -67,7 +68,7 @@ import { HOTKEY_COMMON } from '@common/hotKey'
 import { isShowPlayerDetail, playMusicInfo } from '@renderer/store/player/state'
 import { setShowPlayerDetail } from '@renderer/store/player/action'
 import { maxWindow } from '@renderer/utils/ipc'
-import { rhineState, toggleRhineFixed2d, toggleRhinePerf2d } from '../theme'
+import { rhineState, toggleRhineAppearance, toggleRhineFixed2d, setRhineFixed2d, setRhinePerf2d } from '../theme'
 import { stageUI, drawerOpen, closeArchiveDrawer } from '../stageState'
 
 interface DrawerNavItem {
@@ -88,6 +89,8 @@ const NAV: DrawerNavItem[] = [
 const router = useRouter()
 const route = useRoute()
 const hasTrack = computed(() => !!playMusicInfo.musicInfo)
+const isPersistent2d = computed(() => !drawerOpen.value && (rhineState.perf2d || rhineState.fixed2d))
+const showUnifiedChrome = computed(() => !isShowPlayerDetail.value && (drawerOpen.value || rhineState.perf2d || rhineState.fixed2d))
 
 let focusTimer = 0
 let focusFallbackTimer = 0
@@ -112,6 +115,13 @@ function scheduleFocusSearch() {
 }
 
 function navigate(path: string, focusSearch = false) {
+  if (isPersistent2d.value) {
+    if (router.currentRoute.value.fullPath !== path) {
+      router.push(path).catch(() => { /* duplicated navigation */ })
+    }
+    if (focusSearch) scheduleFocusSearch()
+    return
+  }
   if (stageUI.drawerPath !== path || focusSearch) {
     stageUI.drawerPath = path
     stageUI.drawerNonce++
@@ -148,8 +158,8 @@ function openCurrentDetail() {
 }
 
 function returnTo3d() {
-  if (rhineState.perf2d) toggleRhinePerf2d()
-  else if (rhineState.fixed2d) toggleRhineFixed2d()
+  setRhinePerf2d(false)
+  setRhineFixed2d(false)
 }
 
 function toggleFixed2d() {
@@ -254,6 +264,19 @@ html[data-rhine='dark'] .rhine-drawer__scrim { background: rgba(0, 0, 0, .52); }
   to { opacity: 1; top: 0; }
 }
 
+.rhine-drawer__mode-badge {
+  padding: 2px 6px;
+  border: 1px solid rgba(var(--rhine-ink-rgb), .24);
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  color: var(--rhine-accent);
+  line-height: 1.1;
+}
+.rhine-drawer.is-persistent .rhine-drawer__chrome {
+  animation: none;
+  box-shadow: none;
+}
 .rhine-drawer__title {
   flex: none;
   display: flex;
@@ -302,22 +325,25 @@ html[data-rhine='dark'] .rhine-drawer__scrim { background: rgba(0, 0, 0, .52); }
   background: transparent;
   color: var(--rhine-muted);
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
+  justify-content: center;
   gap: 4px;
   padding: 0 10px;
   font-family: inherit;
   font-size: 9px;
   font-weight: 600;
+  line-height: 1;
   letter-spacing: .12em;
   white-space: nowrap;
   cursor: pointer;
   pointer-events: auto;
   -webkit-app-region: no-drag;
   transition: color 160ms ease;
-  span { display: none; }
+  span { display: none; line-height: 1; }
   em {
     font-style: normal;
     font-size: 11px;
+    line-height: 1;
     font-weight: 600;
     letter-spacing: .06em;
     opacity: .92;
