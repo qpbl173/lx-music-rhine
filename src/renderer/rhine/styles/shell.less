@@ -88,6 +88,15 @@ html[data-rhine] #player {
   }
 }
 
+/* Always hide LX native ControlBtns while Rhine is active; the single global
+   RhineWindowControls component owns top-right window actions. */
+html[data-rhine] #toolbar > [class*='control'] {
+  display: none !important;
+}
+html[data-rhine] #toolbar {
+  padding-right: 112px;
+}
+
 /* ---------- Phase 3B: 3D stage owns the window; LX 2D shell becomes the drawer ---------- */
 /* 1) While the unified 3D stage is active (overview / detail / drawer), the real
    LX 2D shell stays mounted but hidden. visibility keeps its layout & offsetParent
@@ -108,8 +117,8 @@ html[data-rhine-stage='drawer'] #right {
   pointer-events: auto;
   position: absolute;
   z-index: 32;
-  top: 72px;
-  bottom: 18px;
+  top: 60px;
+  bottom: 16px;
   flex: none;
   border: 1px solid var(--rhine-line);
   box-shadow: 0 24px 70px rgba(0, 0, 0, .26);
@@ -164,13 +173,13 @@ html[data-rhine-stage='drawer'] #toolbar > [class*='container'] {
   html[data-rhine-stage='drawer'] #left {
     left: 16px;
     width: 64px;
-    top: 62px;
+    top: 56px;
     bottom: 12px;
   }
   html[data-rhine-stage='drawer'] #right {
     left: 90px;
     right: 16px;
-    top: 62px;
+    top: 56px;
     bottom: 12px;
   }
   html[data-rhine-stage='drawer'][data-rhine-drawer='opening'] #left,

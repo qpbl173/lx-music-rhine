@@ -20,6 +20,7 @@ export interface UnifiedStageHandle {
   setSelection: (lane: number, row: number) => void
   stepSelection: (dLane: number, dRow: number) => void
   setColumnPeriods: (periods: number[]) => void
+  setPlayingSlot: (lane: number | null, slot: number | null) => void
   setDetailOverlay: (overlay: DetailOverlayRefs | null) => void
   setTheme: (theme: 'light' | 'dark') => void
   setPaused: (paused: boolean) => void

@@ -15,6 +15,7 @@
     <RhineStage v-if="showStage" />
     <RhineArchiveDrawer v-if="rhineState.enabled" />
     <layout-play-detail />
+    <RhineWindowControls v-if="rhineState.enabled" />
   </div>
 </template>
 
@@ -26,6 +27,7 @@ import useApp from '@renderer/core/useApp'
 import { rhineState } from '@renderer/rhine/theme'
 import RhineStage from '@renderer/rhine/components/RhineStage.vue'
 import RhineArchiveDrawer from '@renderer/rhine/components/RhineArchiveDrawer.vue'
+import RhineWindowControls from '@renderer/rhine/components/RhineWindowControls.vue'
 
 const showStage = computed(() => rhineState.enabled && !rhineState.perf2d && !rhineState.fixed2d)
 

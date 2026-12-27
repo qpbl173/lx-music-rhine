@@ -4,6 +4,7 @@
 import { reactive } from '@common/utils/vueTools'
 import { LIST_IDS } from '@common/constants'
 import { getListMusics } from '@renderer/store/list/listManage'
+import { defaultList, loveList, tempList, userLists } from '@renderer/store/list/state'
 import { addListMusics } from '@renderer/store/list/action'
 import { listInfo as songListInfo } from '@renderer/store/songList/state'
 import { getAndSetList } from '@renderer/store/songList/action'
@@ -11,7 +12,7 @@ import { boards, listDetailInfo as boardDetail } from '@renderer/store/leaderboa
 import { getBoardsList, getListDetail as getBoardDetail } from '@renderer/store/leaderboard/action'
 import { listInfos as searchListInfos } from '@renderer/store/search/music/state'
 import { searchText } from '@renderer/store/search/state'
-import { playedList, playMusicInfo } from '@renderer/store/player/state'
+import { playedList, playInfo, playMusicInfo } from '@renderer/store/player/state'
 import { getLeaderboardSetting, getSongListSetting } from '@renderer/utils/data'
 import { playList } from '@renderer/core/player'
 import type { ArchiveTrackInfo } from './three/label'
@@ -39,6 +40,7 @@ export interface ArchiveItem {
   coverUrl: string | null
   badge: string
   empty?: boolean
+  isPlaying?: boolean
   listId?: string
   listIndex?: number
   music?: LX.Music.MusicInfo
@@ -53,7 +55,7 @@ export interface ArchiveColumnMeta {
 }
 
 export const ARCHIVE_COLUMNS_META: ArchiveColumnMeta[] = [
-  { id: 'recent', en: 'RECENT / TRIAL REGISTER', zh: '试听与最近', short: 'RECENT' },
+  { id: 'recent', en: 'NOW PLAYING QUEUE', zh: '当前播放', short: 'QUEUE' },
   { id: 'love', en: 'SAVED ARCHIVE', zh: '我的收藏', short: 'SAVED' },
   { id: 'playlist', en: 'CURATED ARCHIVES', zh: '推荐歌单', short: 'PLAYLISTS' },
   { id: 'board', en: 'ACTIVE BOARDS', zh: '热门榜单', short: 'BOARDS' },
@@ -66,6 +68,9 @@ export const ARCHIVE_COLUMNS = 5
 export const archiveDeck = reactive({
   columns: [[], [], [], [], []] as ArchiveItem[][],
   realCounts: [0, 0, 0, 0, 0] as number[],
+  activeQueueName: '',
+  activeQueueListId: '',
+  playingSlotInLane0: -1,
   loaded: false,
 })
 
@@ -148,8 +153,59 @@ function applyColumn(lane: number, items: Array<ArchiveItem | null>, empty: { na
 
 // ---------- column loaders ----------
 
+function resolveQueueName(listId: string): string {
+  if (listId === LIST_IDS.DEFAULT) return defaultList.name || '试听列表'
+  if (listId === LIST_IDS.LOVE) return loveList.name || '我的收藏'
+  if (listId === LIST_IDS.TEMP) {
+    const meta = tempList.meta as { name?: string, id?: string, linkQuery?: { name?: string } } | undefined
+    const name = meta?.name ?? meta?.linkQuery?.name
+    return name?.trim().length ? name.trim() : '临时播放队列'
+  }
+  const found = userLists.find(item => item.id === listId)
+  return found?.name || '当前歌单'
+}
+
+function currentPlayingMusicId(): string {
+  const m = playMusicInfo.musicInfo as unknown as { id?: string } | null
+  return m?.id ?? ''
+}
+
 async function loadRecentColumn() {
   const lane = 0
+  const playingId = currentPlayingMusicId()
+  const activeListId = playMusicInfo.listId
+  if (activeListId) {
+    try {
+      const list = await getListMusics(activeListId)
+      if (Array.isArray(list) && list.length > 0) {
+        const queueName = resolveQueueName(activeListId)
+        const rawIdx = Number(playInfo.playIndex ?? playInfo.playerPlayIndex ?? 0)
+        const anchor = Number.isFinite(rawIdx) && rawIdx >= 0 ? Math.min(list.length - 1, Math.round(rawIdx)) : 0
+        const half = Math.floor(MAX_ARCHIVE_ROWS / 2)
+        const start = list.length <= MAX_ARCHIVE_ROWS
+          ? 0
+          : Math.max(0, Math.min(list.length - MAX_ARCHIVE_ROWS, anchor - half))
+        const slice = list.slice(start, start + MAX_ARCHIVE_ROWS)
+        const items: Array<ArchiveItem | null> = slice.map((music, offset) => {
+          const isPlaying = !!playingId && music.id === playingId
+          return trackToItem(music, lane, offset, {
+            badge: isPlaying ? 'NOW PLAYING' : 'QUEUE',
+            isPlaying,
+            listId: activeListId,
+            listIndex: start + offset,
+          })
+        })
+        applyColumn(lane, items, {
+          name: 'AWAITING SIGNAL', subtitle: 'PLAY OR ADD A TRACK',
+        })
+        archiveDeck.activeQueueName = queueName
+        archiveDeck.activeQueueListId = activeListId
+        archiveDeck.playingSlotInLane0 = archiveDeck.columns[lane].findIndex(item => item.isPlaying)
+        return
+      }
+    } catch { /* IPC unavailable */ }
+  }
+
   const items: ArchiveItem[] = []
   const seen = new Set<string>()
   const push = (music: LX.Music.MusicInfo | null | undefined, extras: Partial<ArchiveItem> = {}) => {
@@ -157,33 +213,41 @@ async function loadRecentColumn() {
     const id = (music as { id?: string }).id ?? ''
     if (seen.has(id)) return
     seen.add(id)
-    const item = trackToItem(music, lane, items.length, extras)
+    const isPlaying = !!playingId && id === playingId
+    const item = trackToItem(music, lane, items.length, { ...extras, isPlaying })
     if (item) items.push(item)
   }
   const current = playMusicInfo.musicInfo as unknown as LX.Music.MusicInfo | null
-  push(current, { badge: 'NOW PLAYING' })
+  push(current, { badge: 'NOW PLAYING', isPlaying: true })
   for (let i = playedList.length - 1; i >= 0 && items.length < MAX_ARCHIVE_ROWS; i--) {
     const played = playedList[i]
     push(played?.musicInfo as unknown as LX.Music.MusicInfo | null, { badge: 'RECENT', listId: played?.listId ?? undefined })
   }
   try {
-    const defaultList = await getListMusics(LIST_IDS.DEFAULT)
-    defaultList.slice(0, MAX_ARCHIVE_ROWS).forEach((music, i) => {
+    const defaultTracks = await getListMusics(LIST_IDS.DEFAULT)
+    defaultTracks.slice(0, MAX_ARCHIVE_ROWS).forEach((music, i) => {
       push(music, { badge: 'TRIAL', listId: LIST_IDS.DEFAULT, listIndex: i })
     })
   } catch { /* IPC unavailable */ }
   applyColumn(lane, items, {
     name: 'AWAITING SIGNAL', subtitle: 'PLAY OR ADD A TRACK',
   })
+  archiveDeck.activeQueueName = ''
+  archiveDeck.activeQueueListId = ''
+  archiveDeck.playingSlotInLane0 = archiveDeck.columns[lane].findIndex(item => item.isPlaying)
 }
 
 async function loadLoveColumn() {
   const lane = 1
+  const playingId = currentPlayingMusicId()
   let items: Array<ArchiveItem | null> = []
   try {
     const list = await getListMusics(LIST_IDS.LOVE)
     items = list.slice(0, MAX_ARCHIVE_ROWS).map((music, i) => trackToItem(music, lane, i, {
-      badge: 'SAVED', listId: LIST_IDS.LOVE, listIndex: i,
+      badge: 'SAVED',
+      isPlaying: !!playingId && music.id === playingId,
+      listId: LIST_IDS.LOVE,
+      listIndex: i,
     }))
   } catch { /* IPC unavailable */ }
   applyColumn(lane, items, {
@@ -236,15 +300,25 @@ async function loadBoardColumn() {
         detailList = detail.list
       }
       const boardName = board.name || 'HOT BOARD'
+      const playingId = currentPlayingMusicId()
       detailList.slice(0, MAX_ARCHIVE_ROWS).forEach((music, slot) => {
-        const item = trackToItem(music, lane, slot, { badge: 'BOARD', album: boardName })
+        const item = trackToItem(music, lane, slot, {
+          badge: 'BOARD',
+          album: boardName,
+          isPlaying: !!playingId && music.id === playingId,
+        })
         if (item) items.push(item)
       })
     }
   } catch { /* network/source unavailable */ }
   if (!items.filter(Boolean).length && boardDetail.list.length) {
+    const playingId = currentPlayingMusicId()
     boardDetail.list.slice(0, MAX_ARCHIVE_ROWS).forEach((music, slot) => {
-      const item = trackToItem(music, lane, slot, { badge: 'BOARD', album: 'ACTIVE BOARD' })
+      const item = trackToItem(music, lane, slot, {
+        badge: 'BOARD',
+        album: 'ACTIVE BOARD',
+        isPlaying: !!playingId && music.id === playingId,
+      })
       if (item) items.push(item)
     })
   }
@@ -274,7 +348,12 @@ function loadSearchColumn() {
     applyColumn(lane, [], { name: title, subtitle: sub })
     return
   }
-  const items = tracks.slice(0, MAX_ARCHIVE_ROWS).map((music, slot) => trackToItem(music, lane, slot, { badge: 'QUERY', album: `QUERY / ${query}` }))
+  const playingId = currentPlayingMusicId()
+  const items = tracks.slice(0, MAX_ARCHIVE_ROWS).map((music, slot) => trackToItem(music, lane, slot, {
+    badge: 'QUERY',
+    album: `QUERY / ${query}`,
+    isPlaying: !!playingId && music.id === playingId,
+  }))
   applyColumn(lane, items, { name: 'AWAITING QUERY', subtitle: 'PRESS / TO SEARCH ARCHIVE' })
 }
 
@@ -376,7 +455,7 @@ export function archiveSourceLabel(item: ArchiveItem): string {
 
 export function archiveColumnDrawerPath(lane: number): string {
   switch (lane) {
-    case 0: return `/list?id=${encodeURIComponent(LIST_IDS.DEFAULT)}`
+    case 0: return `/list?id=${encodeURIComponent(archiveDeck.activeQueueListId || LIST_IDS.DEFAULT)}`
     case 1: return `/list?id=${encodeURIComponent(LIST_IDS.LOVE)}`
     case 2: return '/songList/list'
     case 3: return '/leaderboard'

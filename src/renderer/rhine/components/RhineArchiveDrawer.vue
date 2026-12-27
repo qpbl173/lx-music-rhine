@@ -54,10 +54,6 @@
           <button type="button" class="rhine-drawer__action rhine-drawer__action--back" aria-label="返回 3D 阵列 [ESC]" title="返回 3D 阵列（Esc）" @click="requestClose">
             ← 返回 3D <kbd>ESC</kbd>
           </button>
-          <span class="rhine-drawer__winsep" aria-hidden="true" />
-          <button type="button" class="rhine-drawer__winbtn" aria-label="最小化" title="最小化" @click="minimize">—</button>
-          <button type="button" class="rhine-drawer__winbtn" aria-label="最大化或还原" title="最大化 / 还原" @click="toggleMaximize">□</button>
-          <button type="button" class="rhine-drawer__winbtn rhine-drawer__winbtn--close" aria-label="关闭程序" title="关闭程序" @click="closeApp">✕</button>
         </div>
       </header>
     </div>
@@ -70,7 +66,7 @@ import { useRouter, useRoute, type RouteLocationNormalizedLoaded } from 'vue-rou
 import { HOTKEY_COMMON } from '@common/hotKey'
 import { isShowPlayerDetail, playMusicInfo } from '@renderer/store/player/state'
 import { setShowPlayerDetail } from '@renderer/store/player/action'
-import { closeWindow, maxWindow, minWindow } from '@renderer/utils/ipc'
+import { maxWindow } from '@renderer/utils/ipc'
 import { rhineState, toggleRhineFixed2d, toggleRhinePerf2d } from '../theme'
 import { stageUI, drawerOpen, closeArchiveDrawer } from '../stageState'
 
@@ -140,9 +136,7 @@ function requestClose() {
   closeArchiveDrawer()
 }
 
-const minimize = () => { minWindow() }
 const toggleMaximize = () => { maxWindow() }
-const closeApp = () => { closeWindow() }
 
 function openCurrentDetail() {
   if (!hasTrack.value) return
@@ -224,17 +218,17 @@ html[data-rhine='dark'] .rhine-drawer__scrim { background: rgba(0, 0, 0, .52); }
 .rhine-drawer__chrome {
   position: absolute;
   z-index: 34;
-  top: 16px;
-  left: 28px;
-  right: 28px;
-  height: 42px;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 48px;
   display: flex;
   align-items: center;
-  gap: clamp(10px, 1.5vw, 24px);
-  padding: 0 10px 0 16px;
+  gap: clamp(10px, 1.5vw, 22px);
+  padding: 0 118px 0 24px;
   background: var(--rhine-paper);
-  border: 1px solid var(--rhine-line);
-  box-shadow: 0 10px 34px rgba(var(--rhine-ink-rgb), .14);
+  border-bottom: 1px solid var(--rhine-line);
+  box-shadow: 0 8px 26px rgba(var(--rhine-ink-rgb), .12);
   color: var(--rhine-ink);
   font-family: var(--rhine-font);
   pointer-events: auto;
@@ -246,18 +240,18 @@ html[data-rhine='dark'] .rhine-drawer__scrim { background: rgba(0, 0, 0, .52); }
 .rhine-drawer[data-phase='opening'] .rhine-drawer__chrome {
   animation: none;
   opacity: 0;
-  top: 28px;
+  top: -12px;
 }
 .rhine-drawer[data-phase='closing'] .rhine-drawer__chrome {
   animation: none;
   opacity: 0;
-  top: 24px;
+  top: -8px;
   pointer-events: none;
   transition: opacity 200ms cubic-bezier(.4, 0, 1, 1), top 200ms cubic-bezier(.4, 0, 1, 1);
 }
 @keyframes rhineDrawerChromeIn {
-  from { opacity: 0; top: 28px; }
-  to { opacity: 1; top: 16px; }
+  from { opacity: 0; top: -12px; }
+  to { opacity: 1; top: 0; }
 }
 
 .rhine-drawer__title {
@@ -290,24 +284,27 @@ html[data-rhine='dark'] .rhine-drawer__scrim { background: rgba(0, 0, 0, .52); }
 }
 
 .rhine-drawer__nav {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
   display: flex;
   align-items: stretch;
   align-self: stretch;
   gap: 2px;
-  min-width: 0;
   pointer-events: auto;
   -webkit-app-region: no-drag;
 }
 .rhine-drawer__navbtn {
   appearance: none;
   position: relative;
+  flex: none;
   border: 0;
   background: transparent;
   color: var(--rhine-muted);
   display: inline-flex;
   align-items: baseline;
   gap: 4px;
-  padding: 0 9px;
+  padding: 0 10px;
   font-family: inherit;
   font-size: 9px;
   font-weight: 600;
@@ -317,18 +314,19 @@ html[data-rhine='dark'] .rhine-drawer__scrim { background: rgba(0, 0, 0, .52); }
   pointer-events: auto;
   -webkit-app-region: no-drag;
   transition: color 160ms ease;
+  span { display: none; }
   em {
     font-style: normal;
-    font-size: 9px;
-    font-weight: 500;
-    letter-spacing: .04em;
-    opacity: .82;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .06em;
+    opacity: .92;
   }
   &::after {
     content: '';
     position: absolute;
-    left: 9px;
-    right: 9px;
+    left: 10px;
+    right: 10px;
     bottom: 0;
     height: 2px;
     background: transparent;
@@ -340,10 +338,18 @@ html[data-rhine='dark'] .rhine-drawer__scrim { background: rgba(0, 0, 0, .52); }
     &::after { background: var(--rhine-ink); }
   }
 }
+@media (min-width: 1400px) {
+  .rhine-drawer__navbtn {
+    span { display: inline; }
+    em { font-size: 9px; font-weight: 500; opacity: .78; }
+  }
+}
 
 .rhine-drawer__actions {
   margin-left: auto;
   flex: none;
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -460,15 +466,16 @@ html[data-rhine='dark'] .rhine-drawer__scrim { background: rgba(0, 0, 0, .52); }
   &:hover { background: var(--rhine-ink); color: var(--rhine-paper); border-color: var(--rhine-ink); kbd { color: var(--rhine-paper); border-color: rgba(var(--rhine-paper-rgb), .5); } }
 }
 
+@media (max-width: 1080px) {
+  .rhine-drawer__nav { display: none; }
+}
 @media (max-width: 1040px) {
-  .rhine-drawer__chrome { left: 16px; right: 16px; top: 12px; height: 38px; gap: 8px; padding: 0 6px 0 10px; }
+  .rhine-drawer__chrome { padding: 0 112px 0 16px; gap: 8px; }
   .rhine-drawer__title .rhine-drawer__lab,
   .rhine-drawer__title i,
   .rhine-drawer__title em { display: none; }
   .rhine-drawer__title strong { font-size: 11.5px; letter-spacing: .07em; }
-  .rhine-drawer__navbtn { padding: 0 6px; font-size: 8px; letter-spacing: .07em; em { display: none; } &::after { left: 6px; right: 6px; } }
-  .rhine-drawer__action { padding: 0 6px; height: 26px; font-size: 8px; letter-spacing: .04em; kbd { display: none; } }
-  .rhine-drawer__winbtn { width: 22px; height: 26px; font-size: 11px; }
-  .rhine-drawer__actions { gap: 3px; }
+  .rhine-drawer__action { padding: 0 7px; height: 26px; font-size: 8px; letter-spacing: .04em; kbd { display: none; } }
+  .rhine-drawer__actions { gap: 4px; }
 }
 </style>

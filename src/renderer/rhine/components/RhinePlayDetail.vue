@@ -30,10 +30,6 @@
         <button type="button" class="rhine-tool rhine-tool--perf" :class="{ 'is-active': rhineState.perf2d }" title="纯 2D / 超级性能模式（关闭 WebGL）" @click="togglePerf2d">
           <i class="rhine-tool__glyph">◫</i><span>{{ rhineState.perf2d ? '2D' : '3D' }}</span>
         </button>
-        <span class="rhine-detail__winsep" aria-hidden="true" />
-        <button type="button" class="rhine-winbtn" aria-label="最小化" title="最小化" @click="minimize">—</button>
-        <button type="button" class="rhine-winbtn" aria-label="最大化或还原" title="最大化 / 还原" @click="toggleMaximize">□</button>
-        <button type="button" class="rhine-winbtn rhine-winbtn--close" aria-label="关闭" title="关闭" @click="closeApp">✕</button>
       </div>
     </header>
 
@@ -258,7 +254,7 @@ import { playProgress } from '@renderer/store/player/playProgress'
 import { appSetting, setTogglePlayMode, setVisibleDesktopLyric } from '@renderer/store/setting'
 import { getListMusics } from '@renderer/store/list/listManage'
 import { playNext, playPrev, togglePlay, collectMusic, uncollectMusic } from '@renderer/core/player'
-import { closeWindow, maxWindow, minWindow } from '@renderer/utils/ipc'
+import { maxWindow } from '@renderer/utils/ipc'
 import { clipboardWriteText } from '@common/utils/electron'
 import { LIST_IDS } from '@common/constants'
 import LyricPlayer from '@renderer/components/layout/PlayDetail/LyricPlayer.vue'
@@ -649,9 +645,7 @@ watch(trackKey, async() => {
 })
 
 // ---------- window actions ----------
-const minimize = () => { minWindow() }
 const toggleMaximize = () => { maxWindow() }
-const closeApp = () => { closeWindow() }
 const toggleAppearance = () => { toggleRhineAppearance() }
 const togglePerf2d = () => {
   toggleRhinePerf2d()
@@ -820,7 +814,7 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
   z-index: 4;
   flex: none;
   height: 66px;
-  padding: 0 18px 0 26px;
+  padding: 0 116px 0 26px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -927,30 +921,6 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
   .rhine-tool__glyph { color: var(--rhine-ink); }
 }
 .rhine-tool--saved .rn-root { color: var(--rhine-ink); }
-.rhine-detail__winsep {
-  width: 1px;
-  height: 16px;
-  background: var(--rhine-line);
-  margin: 0 2px;
-}
-.rhine-winbtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 26px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--rhine-muted);
-  font-family: var(--rhine-font);
-  font-size: 12px;
-  line-height: 1;
-  cursor: pointer;
-  transition: background-color .18s ease, color .18s ease;
-  &:hover { background: rgba(var(--rhine-ink-rgb), .08); color: var(--rhine-ink); }
-  &--close:hover { background: var(--rhine-close-bg); color: var(--rhine-close-fg); }
-}
 
 /* ---------- body split ---------- */
 .rhine-detail__body {

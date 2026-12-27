@@ -396,6 +396,8 @@ export class RhineUnifiedStage {
   private targetLane: number
   private targetRow: number
   private columnPeriods: number[] = [1, 1, 1, 1, 1]
+  private playingLane: number | null = null
+  private playingSlot: number | null = null
   private hoverTagVisible = false
   private readonly hoverTmp = new THREE.Vector3()
   private readonly lift: ScalarSpring = { value: REVEAL_LIFT, velocity: 0 }
@@ -898,6 +900,12 @@ export class RhineUnifiedStage {
   setColumnPeriods(periods: number[]) {
     this.columnPeriods = Array.from({ length: CONTENT_LANES }, (_, i) => Math.max(1, Math.round(periods[i] ?? 1)))
     this.writeStats()
+  }
+
+  setPlayingSlot(lane: number | null, slot: number | null) {
+    this.playingLane = lane === null ? null : wrapIndex(lane, CONTENT_LANES)
+    this.playingSlot = slot === null || slot < 0 ? null : Math.round(slot)
+    this.renderer.shadowMap.needsUpdate = true
   }
 
   private periodForLane(lane: number) {
@@ -1426,7 +1434,13 @@ export class RhineUnifiedStage {
       const x = (cell.lane - this.selLane.value) * COLUMN_SPACING
       const z = (cell.row - this.selRow.value) * ROW_SPACING
       const hover = this.hoverLifts.get(key) ?? 0
-      const y = FLOOR_Y + this.computeField(cell.lane, cell.row) + hover
+      const playingBoost = (
+        this.playingLane !== null &&
+        this.playingSlot !== null &&
+        wrapIndex(cell.lane, CONTENT_LANES) === this.playingLane &&
+        wrapIndex(cell.row, this.periodForLane(cell.lane)) === this.playingSlot
+      ) ? 0.18 : 0
+      const y = FLOOR_Y + this.computeField(cell.lane, cell.row) + hover + playingBoost
       if (!this.drawCoverage.contains(x, y + arrayYOffset, z)) continue
       const slope = this.computeField(cell.lane, cell.row + 0.5) - this.computeField(cell.lane, cell.row - 0.5)
       this.dummy.position.set(x, y, z)
