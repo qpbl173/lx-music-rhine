@@ -569,9 +569,9 @@ export class RhineUnifiedStage {
     this.composer.addPass(this.bokeh)
     this.output = new OutputPass()
     this.composer.addPass(this.output)
-    // Run SMAA after OutputPass so edge detection operates in sRGB space.
+    // Run SMAA after OutputPass only when hardware 4x MSAA is unavailable.
     this.smaa = new SMAAPass()
-    this.smaa.enabled = true
+    this.smaa.enabled = msaaSamples === 0
     this.composer.addPass(this.smaa)
 
     this.keyLight = createArchiveLighting(this.renderer, this.scene)

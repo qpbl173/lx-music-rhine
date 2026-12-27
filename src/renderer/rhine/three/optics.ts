@@ -4,7 +4,7 @@
 import * as THREE from 'three'
 
 export const FROSTED_ROUGHNESS = 0.42
-export const CLEAR_ROUGHNESS = 0.025
+export const CLEAR_ROUGHNESS = 0.008
 const FROST_SPAN = 0.016
 
 export const frostedTransmissionGLSL = `
@@ -195,7 +195,7 @@ export function prepareArchiveMaterial(
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <roughnessmap_fragment>',
-        `#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(0.28, ${FROSTED_ROUGHNESS}, archiveQuality), 0.008, glassRevealAtHeight(archiveClarity, vArchiveHeight));`,
+        `#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(0.28, ${FROSTED_ROUGHNESS}, archiveQuality), ${CLEAR_ROUGHNESS}, glassRevealAtHeight(archiveClarity, vArchiveHeight));`,
       )
     }
     mat.customProgramCacheKey = () => `rhine-archive-glass-${name}`

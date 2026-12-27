@@ -783,7 +783,7 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
   content: '';
   position: absolute;
   z-index: -1;
-  inset: 0 0 0 -56px;
+  inset: 0 0 0 -22px;
   pointer-events: none;
   background: linear-gradient(
     90deg,
@@ -888,7 +888,7 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
   background: transparent;
   color: var(--rhine-ink);
   font-family: var(--rhine-font);
-  font-size: 9.5px;
+  font-size: clamp(9.5px, .72vw, 12px);
   font-weight: 500;
   letter-spacing: 1.2px;
   line-height: 1;
@@ -1105,7 +1105,7 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
 }
 .rhine-caption__sub {
   margin-top: 8px;
-  font-size: 9.5px;
+  font-size: clamp(9.5px, .72vw, 12px);
   font-weight: 500;
   letter-spacing: 2px;
   color: var(--rhine-muted);
@@ -1177,14 +1177,14 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
   white-space: nowrap;
 }
 .rhine-doc__file {
-  font-size: 10.5px;
+  font-size: clamp(10.5px, .78vw, 13px);
   font-weight: 600;
   letter-spacing: 1.7px;
   color: var(--rhine-ink);
   font-variant-numeric: tabular-nums;
 }
 .rhine-doc__source {
-  font-size: 8.5px;
+  font-size: clamp(8.5px, .68vw, 11px);
   letter-spacing: 1.6px;
   color: var(--rhine-muted);
   overflow: hidden;
@@ -1225,7 +1225,7 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
   max-width: 46%;
   padding: 2px 6px;
   border: 1px solid var(--rhine-line);
-  font-size: 8.5px;
+  font-size: clamp(8.5px, .68vw, 11px);
   letter-spacing: 1.1px;
   color: var(--rhine-muted);
   white-space: nowrap;
@@ -1663,7 +1663,7 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
   display: flex;
   align-items: baseline;
   gap: 5px;
-  font-size: 12px;
+  font-size: clamp(12px, .9vw, 15px);
   font-weight: 500;
   letter-spacing: .04em;
   color: var(--rhine-ink);
@@ -1706,7 +1706,7 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
   flex: 1 1 0;
   min-width: 0;
   text-align: right;
-  font-size: 8px;
+  font-size: clamp(8px, .65vw, 10.5px);
   letter-spacing: 1.5px;
   color: var(--rhine-muted);
   white-space: nowrap;
@@ -1723,7 +1723,7 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
   margin-top: 6px;
   padding-top: 6px;
   border-top: 1px solid rgba(var(--rhine-ink-rgb), .12);
-  font-size: 8.5px;
+  font-size: clamp(8.5px, .68vw, 11px);
   letter-spacing: 1.4px;
   color: var(--rhine-muted);
   white-space: nowrap;
@@ -1757,7 +1757,7 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
 /* ---------- compact desktop tiers (covers 828×540 minimum) ---------- */
 @media (max-width: 1080px), (max-height: 700px) {
   .rhine-detail { --rhine-detail-pad-x: 30px; --rhine-detail-title: clamp(26px, 3.1vw, 38px); }
-  .rhine-detail__topbar { height: 46px; padding: 0 10px 0 20px; }
+  .rhine-detail__topbar { height: 46px; padding: 0 112px 0 20px; }
   .rhine-detail__brand-mark { width: 22px; height: 22px; font-size: 7px; }
   .rhine-detail__brand-copy {
     b { font-size: 13px; letter-spacing: 2px; }
@@ -1766,8 +1766,8 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
   }
   .rhine-tool { height: 24px; padding: 0 5px; font-size: 8.5px; gap: 4px; }
   .rhine-tool--index kbd { display: none; }
-  .rhine-winbtn { width: 24px; height: 24px; }
-  .rhine-detail__doc { padding: 2px 20px 6px 4px; }
+  .rhine-detail[data-shared-stage='true'] .rhine-detail__doc::before { inset: 0 0 0 -10px; }
+  .rhine-detail__doc { padding: 2px 20px 6px 20px; }
   .rhine-doc__title { margin-top: 6px; }
   .rhine-doc__sub { margin-top: 6px; font-size: 12px; }
   .rhine-doc__rule { margin: 11px 0 10px; }
