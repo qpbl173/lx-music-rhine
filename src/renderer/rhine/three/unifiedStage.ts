@@ -1,8 +1,13 @@
 import * as THREE from 'three'
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js'
 import cassetteUrl from './assets/archive-cassette.glb'
 import { damp, loadGlb } from './glb'
 import { createArchiveLighting, themeEnvironment } from './lighting'
 import { applyGlassClarity, prepareArchiveMaterial, type ArchiveUniforms } from './optics'
+import { SharedDepthAO, SharedDepthBokeh } from './sharedDepth'
 import {
   DecryptionController,
   SCAN_CORNERS,
@@ -54,7 +59,6 @@ const OVERVIEW_DIR = new THREE.Vector3(
 const DETAIL_DIR = new THREE.Vector3(-0.277, 0.238, 0.931).normalize()
 const OVERVIEW_FOV_INIT = THREE.MathUtils.radToDeg(2 * Math.atan(OVERVIEW_SPAN / (2 * OVERVIEW_DISTANCE)))
 const FOCUS_RATE = 4.2
-const RISE_RATE = 7.6
 const OUTGOING_DROP_RATE = 4.5
 const RAIL_RATE = 3.7
 const SHOULDER_RATE = 5.0
@@ -287,10 +291,6 @@ function baselineSelectionWave(distance: number, age: number) {
   )
 }
 
-function rippleEnvelope(distance: number, age: number) {
-  return smooth(distance / 2.5) * Math.max(0, Math.cos((distance - age * 8) * 0.58))
-}
-
 function columnStrength(lane: number, focus: number, progress = 1) {
   const selected = 0.25 + 0.75 * bell(lane - focus, 0.55)
   return 1 + (selected - 1) * smooth(progress)
@@ -321,6 +321,11 @@ export class RhineUnifiedStage {
   private readonly container: HTMLElement
   private readonly options: UnifiedStageOptions
   private readonly renderer: THREE.WebGLRenderer
+  private readonly composer: EffectComposer
+  private readonly ao: SharedDepthAO
+  private readonly bokeh: SharedDepthBokeh
+  private readonly smaa: SMAAPass
+  private readonly output: OutputPass
   private readonly scene: THREE.Scene
   private readonly camera: THREE.PerspectiveCamera
   private readonly keyLight: THREE.DirectionalLight
@@ -385,9 +390,12 @@ export class RhineUnifiedStage {
   private readonly idleGain: ScalarSpring = { value: 0, velocity: 0 }
   private outgoing: OutgoingCard[] = []
   private pulses: SelectionPulse[] = []
-  private pendingPulse: ArchiveCell | null = null
   private lastInteraction = 0
   private returnHolding = false
+  private cameraInitialized = false
+  private wheelTotal = 0
+  private wheelTime = 0
+  private readonly pointer = new THREE.Vector2()
 
   // Overview hover & free plane drag + momentum -----------------------------
   private hoverCell: ArchiveCell | null = null
@@ -426,10 +434,12 @@ export class RhineUnifiedStage {
   private readonly tmpVec2 = new THREE.Vector3()
   private readonly camPos = new THREE.Vector3()
   private readonly camAim = new THREE.Vector3()
+  private readonly dampedCamAim = new THREE.Vector3()
   private readonly ovAim = new THREE.Vector3()
   private readonly ovPos = new THREE.Vector3()
   private readonly detAim = new THREE.Vector3()
   private readonly detPos = new THREE.Vector3()
+  private readonly focalPoint = new THREE.Vector3()
   private readonly visibility = new ArchiveVisibility()
   private readonly drawCoverage = new ArchiveDrawCoverage()
   private drawnCells: ArchiveCell[] = []
@@ -466,6 +476,11 @@ export class RhineUnifiedStage {
   private readonly onPointerMoveBound = (event: PointerEvent) => { this.onPointerMove(event) }
   private readonly onPointerUpBound = (event: PointerEvent) => { this.onPointerUp(event) }
   private readonly onPointerCancelBound = (event: PointerEvent) => { this.onPointerCancel(event) }
+  private readonly onWheelBound = (event: WheelEvent) => { this.onWheel(event) }
+  private readonly onPointerLeaveBound = () => {
+    this.pointer.set(0, 0)
+    this.setHoverCell(null)
+  }
 
   constructor(container: HTMLElement, options: UnifiedStageOptions) {
     this.container = container
@@ -492,23 +507,47 @@ export class RhineUnifiedStage {
     this.renderer.shadowMap.autoUpdate = false
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+    this.renderer.toneMappingExposure = 1.05
     const canvas = this.renderer.domElement
     canvas.className = 'rhine-unified__canvas'
     canvas.style.width = '100%'
     canvas.style.height = '100%'
     canvas.style.display = 'block'
     canvas.style.touchAction = 'none'
+    canvas.style.cursor = 'grab'
     container.appendChild(canvas)
     canvas.addEventListener('webglcontextlost', this.onContextLostBound, false)
     canvas.addEventListener('pointerdown', this.onPointerDownBound)
     canvas.addEventListener('pointermove', this.onPointerMoveBound)
     canvas.addEventListener('pointerup', this.onPointerUpBound)
     canvas.addEventListener('pointercancel', this.onPointerCancelBound)
+    canvas.addEventListener('pointerleave', this.onPointerLeaveBound)
+    canvas.addEventListener('wheel', this.onWheelBound, { passive: false })
 
     this.scene = new THREE.Scene()
     this.scene.background = new THREE.Color('#eae5e1')
     this.scene.fog = new THREE.Fog('#eae5e1', 145, 165)
     this.camera = new THREE.PerspectiveCamera(OVERVIEW_FOV_INIT, this.width / this.height, 5, 300)
+
+    this.composer = new EffectComposer(this.renderer)
+    this.composer.addPass(new RenderPass(this.scene, this.camera))
+    this.ao = new SharedDepthAO(this.scene, this.camera, this.width, this.height, 32)
+    this.ao.kernelRadius = 0.40
+    this.ao.minDistance = 0.001
+    this.ao.maxDistance = 0.09
+    this.composer.addPass(this.ao)
+    this.bokeh = new SharedDepthBokeh(
+      this.scene,
+      this.camera,
+      { focus: OVERVIEW_DISTANCE, aperture: 0.0018, maxblur: 0.011 },
+      () => this.ao,
+    )
+    this.composer.addPass(this.bokeh)
+    this.smaa = new SMAAPass()
+    this.smaa.enabled = true
+    this.composer.addPass(this.smaa)
+    this.output = new OutputPass()
+    this.composer.addPass(this.output)
 
     this.keyLight = createArchiveLighting(this.renderer, this.scene)
     this.keyLight.castShadow = true
@@ -614,19 +653,20 @@ export class RhineUnifiedStage {
       this.addHeroOverlays()
       this.buildArray(arraySpecs)
       this.loaded = true
-      this.controller.finish()
+      this.controller.restart()
       this.lastClarity = -1
-      this.applyClarity(1)
+      this.applyClarity(0)
       const fieldHero = this.computeField(this.targetLane, this.targetRow)
       this.hero.position.set(0, FLOOR_Y + fieldHero + this.lift.value, 0)
       this.hero.updateMatrixWorld(true)
-      this.updateCamera()
+      this.cameraInitialized = false
+      this.updateCamera(1)
       this.updateArray()
       this.updateLight()
       this.applyTheme(this.themeCurrent)
       this.sizeOverlayViewBox()
       this.renderer.shadowMap.needsUpdate = true
-      this.renderer.render(this.scene, this.camera)
+      this.renderFrame()
       this.writeStats()
       this.options.onReady?.({ meshes: this.entries.length, cards: this.drawnCells.length || INITIAL_CAPACITY })
       this.syncRunning()
@@ -692,16 +732,18 @@ export class RhineUnifiedStage {
       })
 
       if (name === 'Frosted_Polymer') {
-        // Keep full physical transmission on the single hero cassette; use our
-        // vertical warm champagne gradient shader without a per-frame 248-card
-        // transmission render pass on the background array for silky 60+ FPS.
-        mat.transmission = 0
+        // Restore full RhineLabUI physical transmission + warm internal absorption.
+        mat.transmission = 0.78
+        mat.thickness = 0.28
+        mat.ior = 1.46
+        mat.attenuationColor = new THREE.Color('#d4c7b4')
+        mat.attenuationDistance = 1.2
         mat.transparent = false
         mat.color.set('#fff7ed')
-        mat.roughness = 0.34
-        mat.clearcoat = 0.32
-        mat.clearcoatRoughness = 0.28
-        mat.envMapIntensity = 0.72
+        mat.roughness = 0.28
+        mat.clearcoat = 0.3
+        mat.clearcoatRoughness = 0.25
+        mat.envMapIntensity = 0.6
         mat.onBeforeCompile = (shader) => {
           shader.vertexShader = 'varying float vPanelHeight;\n' + shader.vertexShader
           shader.vertexShader = shader.vertexShader.replace(
@@ -711,7 +753,7 @@ export class RhineUnifiedStage {
           shader.fragmentShader = 'varying float vPanelHeight;\n' + shader.fragmentShader
           shader.fragmentShader = shader.fragmentShader.replace(
             '#include <color_fragment>',
-            '#include <color_fragment>\ndiffuseColor.rgb *= mix(vec3(0.42, 0.31, 0.21), vec3(1.0, 0.98, 0.94), smoothstep(0.1, 1.0, vPanelHeight));',
+            '#include <color_fragment>\ndiffuseColor.rgb *= mix(vec3(0.40, 0.30, 0.20), vec3(1.0, 0.98, 0.94), smoothstep(0.1, 1.0, vPanelHeight));',
           )
         }
         mat.customProgramCacheKey = () => 'rhine-array-frosted-gradient'
@@ -721,7 +763,7 @@ export class RhineUnifiedStage {
         mat.roughness = 0.7
       } else if (name === 'Ivory_Edges') {
         mat.transmission = 0
-        mat.color.set('#dcc9b0')
+        mat.color.set('#fff5e9')
         mat.roughness = 0.38
       } else if (name === 'Index_Inlay') {
         mat.color.set('#e4d6c5')
@@ -800,7 +842,6 @@ export class RhineUnifiedStage {
     this.idleGain.velocity = 0
     if (mode === 'detail') {
       this.cancelArchivePointer()
-      this.pendingPulse = null
       this.setHoverCell(null)
       this.mode = 'detail'
       this.returnHolding = false
@@ -812,9 +853,9 @@ export class RhineUnifiedStage {
       this.lastClarity = -1
     } else {
       this.mode = 'overview'
-      this.controller.finish()
+      this.controller.restart()
       this.lastClarity = -1
-      this.applyClarity(1)
+      this.applyClarity(0)
       this.targetYaw = 0
       this.targetPitch = 0
       this.yawFling = 0
@@ -850,6 +891,15 @@ export class RhineUnifiedStage {
     this.commitSelectionCell(nextLane, nextRow)
   }
 
+  /** Steps physically along lane/row without wrapping guesses (arrows & wheel). */
+  stepSelection(dLane: number, dRow: number) {
+    if (!dLane && !dRow) return
+    const nextLane = this.targetLane + dLane
+    const nextRow = this.targetRow + dRow
+    this.commitSelectionCell(nextLane, nextRow)
+    this.options.onSelectCell?.(wrapIndex(nextLane, CONTENT_LANES), wrapIndex(nextRow, CONTENT_ROWS))
+  }
+
   /** Selects a specific physical (unwrapped) cell — used by drag/pick so travel never jumps across periods. */
   private commitSelectionCell(nextLane: number, nextRow: number) {
     if (nextLane === this.targetLane && nextRow === this.targetRow) return
@@ -878,11 +928,9 @@ export class RhineUnifiedStage {
       this.outgoing.splice(returningIdx, 1)
     }
 
-    if (this.mode === 'overview') {
-      this.pendingPulse = { lane: nextLane, row: nextRow }
-    } else {
-      this.emitPulse(nextLane, nextRow)
-    }
+    // RhineLabUI baseline motion: lift & outward wave start simultaneously.
+    if (!reducedMotion()) this.emitPulse(nextLane, nextRow)
+    this.renderer.shadowMap.needsUpdate = true
     this.writeStats()
   }
 
@@ -947,10 +995,6 @@ export class RhineUnifiedStage {
       pulse.lane -= shiftLane
       pulse.row -= shiftRow
     }
-    if (this.pendingPulse) {
-      this.pendingPulse.lane -= shiftLane
-      this.pendingPulse.row -= shiftRow
-    }
   }
 
   setDetailOverlay(overlay: DetailOverlayRefs | null) {
@@ -1014,10 +1058,16 @@ export class RhineUnifiedStage {
     if (this.disposed) return
     const width = Math.max(1, this.container.clientWidth)
     const height = Math.max(1, this.container.clientHeight)
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5)
     this.width = width
     this.height = height
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75))
+    this.renderer.setPixelRatio(dpr)
     this.renderer.setSize(width, height, false)
+    this.composer.setPixelRatio(dpr)
+    this.composer.setSize(width, height)
+    this.ao.setSize(Math.max(1, Math.floor(width * dpr)), Math.max(1, Math.floor(height * dpr)))
+    this.ao.setSharing(this.ao.enabled && this.bokeh.enabled)
+    this.bokeh.setSize(Math.max(1, Math.floor(width * dpr)), Math.max(1, Math.floor(height * dpr)))
     this.camera.aspect = width / height
     this.camera.updateProjectionMatrix()
     this.sizeOverlayViewBox()
@@ -1167,7 +1217,7 @@ export class RhineUnifiedStage {
       this.lift.value = liftTarget
       this.lift.velocity = 0
     } else {
-      const liftRate = this.returnHolding ? 24 : (this.mode === 'overview' && this.lift.value < REVEAL_LIFT ? RISE_RATE : FOCUS_RATE)
+      const liftRate = this.returnHolding ? 24 : FOCUS_RATE
       damp(this.lift, liftTarget, liftRate, dt)
       if (Math.abs(this.lift.value - liftTarget) < 0.0006 && Math.abs(this.lift.velocity) < 0.002) {
         this.lift.value = liftTarget
@@ -1175,11 +1225,15 @@ export class RhineUnifiedStage {
       }
     }
 
-    // Decryption + clarity -----------------------------------------------------
+    // Decryption + clarity: frosted (0) in overview, sweeping 0 → 1 only in detail
     const ready = this.loaded && this.mode === 'detail' && this.lift.value > 2.55
-    if (this.mode === 'detail') this.controller.update(dt, ready, reduced)
-    else if (this.controller.clarity !== 1) this.controller.finish()
-    this.applyClarity(this.controller.clarity)
+    if (this.mode === 'detail') {
+      this.controller.update(dt, ready, reduced)
+      this.applyClarity(this.controller.clarity)
+    } else {
+      const overviewClarity = 0
+      this.applyClarity(overviewClarity)
+    }
     const frameForUi = this.controller.frame
 
     // Camera detail progress ----------------------------------------------------
@@ -1231,22 +1285,12 @@ export class RhineUnifiedStage {
       }
     }
 
-    // Trigger outward selection wave once the new hero rises clear of neighbors.
-    if (this.pendingPulse && this.mode === 'overview') {
-      const clear = this.outgoing.every(
-        old => old.lane !== this.targetLane || Math.abs(old.row - this.targetRow) > 4 || old.group.position.y + 0.015 < heroY,
-      )
-      if (this.lift.value >= 0.32 && clear) {
-        if (!reduced) this.emitPulse(this.pendingPulse.lane, this.pendingPulse.row)
-        this.pendingPulse = null
-      }
-    }
-
     const arrayLower = smooth(clamp01((this.detail.value - 0.38) / 0.62))
     this.arrayGroup.position.y = -arrayLower * 9.5
     this.arrayGroup.visible = this.mode === 'overview' || this.detail.value < 0.985
 
-    this.updateCamera()
+    const cameraBlend = !this.cameraInitialized || reduced ? 1 : 1 - Math.exp(-dt * 5)
+    this.updateCamera(cameraBlend)
     this.updateArray()
     this.updateLight()
     this.updateOverlay(frameForUi)
@@ -1255,9 +1299,9 @@ export class RhineUnifiedStage {
     if (this.totalFrames % 2 === 0 && (this.outgoing.length > 0 || this.pulses.length > 0 || this.holdingArchive || this.archiveMomentum !== null || this.mode === 'detail')) {
       this.renderer.shadowMap.needsUpdate = true
     }
-    this.renderer.render(this.scene, this.camera)
+    this.renderFrame()
 
-    this.options.onFrame?.(frameForUi, this.mode === 'detail' ? this.controller.clarity : 1, this.detail.value)
+    this.options.onFrame?.(frameForUi, this.mode === 'detail' ? this.controller.clarity : 0, this.detail.value)
     this.totalFrames++
     this.frameCount++
     this.fpsAccum += dt
@@ -1304,6 +1348,16 @@ export class RhineUnifiedStage {
     }
   }
 
+  private renderFrame() {
+    const d = smooth(clamp01(this.detail.value))
+    this.focalPoint.copy(this.heroCenter).applyMatrix4(this.camera.matrixWorldInverse)
+    const bokehUniforms = this.bokeh.uniforms as Record<string, { value: number }>
+    bokehUniforms.focus.value = -this.focalPoint.z
+    // Crisp hero card in detail mode, cinematic soft depth-of-field in overview.
+    bokehUniforms.aperture.value = THREE.MathUtils.lerp(0.00055, 0.00008, d)
+    this.composer.render()
+  }
+
   private computeField(laneOcc: number, rowOcc: number) {
     const dr = rowOcc - this.shoulder.value
     const dl = laneOcc - this.laneFocus.value
@@ -1313,7 +1367,8 @@ export class RhineUnifiedStage {
       for (const pulse of this.pulses) {
         const distance = Math.hypot(rowOcc - pulse.row, (laneOcc - pulse.lane) * 2.2)
         const age = this.simTime - pulse.time
-        ripple += baselineSelectionWave(distance, age) * rippleEnvelope(distance, age)
+        // Exact RhineLabUI baseline wave with both positive crests and negative troughs.
+        ripple += baselineSelectionWave(distance, age)
       }
       height += THREE.MathUtils.clamp(ripple, -0.6, 0.6)
     }
@@ -1362,21 +1417,25 @@ export class RhineUnifiedStage {
     this.arrayMeshes[0].instanceMatrix.needsUpdate = true
   }
 
-  private updateCamera() {
+  private updateCamera(cameraBlend: number) {
     this.heroCenter.set(this.hero.position.x, this.hero.position.y + 1.85, this.hero.position.z)
     const aspect = Math.max(0.45, this.width / this.height)
     const d = smooth(clamp01(this.detail.value))
-
-    // Overview framing aligned with RhineLabUI: yaw 59°, elev 19°, dist 140, span 7.33.
-    // Keep hero slightly left of center so the frameless callout sits cleanly at mid-right.
-    const baseOverviewSpan = Math.max(OVERVIEW_SPAN, OVERVIEW_SPAN * (16 / 9) / aspect)
     const compact = this.width < 1040
+
+    // Overview camera aim is anchored to a FIXED world reference point (never follows hero.position!)
+    // so dragging/switching cards glides the archive plane smoothly under a rock-steady lens.
+    const baseOverviewSpan = Math.max(OVERVIEW_SPAN, OVERVIEW_SPAN * (16 / 9) / aspect)
     this.viewDir.copy(OVERVIEW_DIR)
     this.rightVec.crossVectors(this.upVec, this.viewDir).normalize()
+    const baseAnchorY = FLOOR_Y + settlingWave(0, 26.56) + REVEAL_LIFT + 1.85
     const overviewShiftX = (compact ? 0.14 : 0.175) * baseOverviewSpan * aspect
-    this.ovAim.copy(this.heroCenter).addScaledVector(this.rightVec, overviewShiftX)
-    this.ovAim.y -= compact ? 0.34 : 0.42
+    this.ovAim.set(0, baseAnchorY - (compact ? 0.34 : 0.42), 0).addScaledVector(this.rightVec, overviewShiftX)
     this.ovPos.copy(this.ovAim).addScaledVector(OVERVIEW_DIR, OVERVIEW_DISTANCE)
+    if (!reducedMotion()) {
+      this.ovPos.x += this.pointer.x * 0.12
+      this.ovPos.y -= this.pointer.y * 0.12
+    }
 
     // Detail framing: long-lens push-in (140 → 72, span 7.33 → 5.9), hero on left.
     const baseDetailSpan = Math.max(DETAIL_SPAN, DETAIL_SPAN * (16 / 9) / aspect)
@@ -1393,21 +1452,29 @@ export class RhineUnifiedStage {
     this.camPos.y += swirl * 0.7
     this.camAim.lerpVectors(this.ovAim, this.detAim, d)
 
-    this.camera.position.copy(this.camPos)
-    this.camera.lookAt(this.camAim)
+    if (!this.cameraInitialized) {
+      this.camera.position.copy(this.camPos)
+      this.dampedCamAim.copy(this.camAim)
+      this.cameraInitialized = true
+    } else {
+      this.camera.position.lerp(this.camPos, cameraBlend)
+      this.dampedCamAim.lerp(this.camAim, cameraBlend)
+    }
+    this.camera.lookAt(this.dampedCamAim)
 
     const activeDist = THREE.MathUtils.lerp(OVERVIEW_DISTANCE, DETAIL_DISTANCE, d)
     const activeSpan = THREE.MathUtils.lerp(baseOverviewSpan, baseDetailSpan, d)
     const targetFov = THREE.MathUtils.radToDeg(2 * Math.atan(activeSpan / (2 * activeDist)))
-    if (Math.abs(this.camera.fov - targetFov) > 0.001) {
-      this.camera.fov = targetFov
+    const nextFov = THREE.MathUtils.lerp(this.camera.fov, targetFov, cameraBlend)
+    if (Math.abs(this.camera.fov - nextFov) > 0.0005) {
+      this.camera.fov = nextFov
       this.camera.updateProjectionMatrix()
     }
 
     // Dynamic fog anchored to rendered camera distance so far rows melt seamlessly into paper/dark sky.
     const fog = this.scene.fog as THREE.Fog | null
     if (fog) {
-      const renderedDistance = this.camera.position.distanceTo(this.camAim)
+      const renderedDistance = this.camera.position.distanceTo(this.dampedCamAim)
       const fogTheme = this.themeCurrent
       fog.near = renderedDistance + THREE.MathUtils.lerp(5 - 4 * fogTheme, -1, d)
       fog.far = renderedDistance + THREE.MathUtils.lerp(25 - 9 * fogTheme, 12, d)
@@ -1679,12 +1746,44 @@ export class RhineUnifiedStage {
       return
     }
     if (this.mode !== 'overview' || !this.loaded) return
+    const rect = this.container.getBoundingClientRect()
+    if (rect.width > 0 && rect.height > 0) {
+      this.pointer.set(
+        (event.clientX - rect.left) / rect.width - 0.5,
+        (event.clientY - rect.top) / rect.height - 0.5,
+      )
+    }
     const now = performance.now()
     if (now - this.hoverClock < 55) return
     this.hoverClock = now
     const cell = this.pickPhysicalCell(event.clientX, event.clientY)
     this.setHoverCell(cell)
     this.renderer.domElement.style.cursor = cell ? 'pointer' : 'grab'
+  }
+
+  private onWheel(event: WheelEvent) {
+    if (this.mode !== 'overview' || !this.loaded || this.externalPaused) return
+    if (this.holdingArchive || event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
+    event.preventDefault()
+    if (this.archiveMomentum) {
+      this.archiveMomentum = null
+      this.dragTrack = null
+      this.selLane.velocity = 0
+      this.selRow.velocity = 0
+    }
+    const now = performance.now()
+    const scale = event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? this.height : 1
+    const delta = THREE.MathUtils.clamp(event.deltaY * scale, -300, 300)
+    if (now - this.wheelTime > 180 || Math.sign(delta) !== Math.sign(this.wheelTotal)) {
+      this.wheelTotal = 0
+    }
+    this.wheelTime = now
+    this.wheelTotal += delta
+    const steps = Math.min(3, Math.floor(Math.abs(this.wheelTotal) / 100))
+    if (!steps) return
+    const direction = Math.sign(this.wheelTotal)
+    this.wheelTotal -= direction * steps * 100
+    for (let i = 0; i < steps; i++) this.stepSelection(0, direction)
   }
 
   private onPointerUp(event: PointerEvent) {
@@ -1866,6 +1965,8 @@ export class RhineUnifiedStage {
     canvas.removeEventListener('pointermove', this.onPointerMoveBound)
     canvas.removeEventListener('pointerup', this.onPointerUpBound)
     canvas.removeEventListener('pointercancel', this.onPointerCancelBound)
+    canvas.removeEventListener('pointerleave', this.onPointerLeaveBound)
+    canvas.removeEventListener('wheel', this.onWheelBound)
 
     this.clearOutgoing()
     this.geometrySet.forEach((geometry) => { geometry.dispose() })
@@ -1877,6 +1978,11 @@ export class RhineUnifiedStage {
     const env = this.scene.environment
     env?.dispose()
     this.scene.environment = null
+    this.ao.dispose()
+    this.bokeh.dispose()
+    this.smaa.dispose()
+    this.output.dispose()
+    this.composer.dispose()
     this.renderer.dispose()
     this.renderer.forceContextLoss()
     canvas.remove()

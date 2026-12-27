@@ -18,6 +18,7 @@ export interface UnifiedStageHandle {
   restartDecryption: () => void
   setHeroTrack: (info: ArchiveTrackInfo) => void
   setSelection: (lane: number, row: number) => void
+  stepSelection: (dLane: number, dRow: number) => void
   setDetailOverlay: (overlay: DetailOverlayRefs | null) => void
   setTheme: (theme: 'light' | 'dark') => void
   setPaused: (paused: boolean) => void

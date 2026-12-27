@@ -298,7 +298,6 @@ let stageToken = 0
 let mounted = false
 let anchorUnsub: (() => void) | null = null
 let dataTimer = 0
-let wheelLock = 0
 
 function applyExternalPause() {
   stage?.setPaused(drawerOpen.value || stageUI.viewerOpen || stageUI.fallback2d)
@@ -353,9 +352,14 @@ async function mountStage() {
         triggerStageFallback(`3D 主舞台载入失败：${message || '未知错误'}`)
         teardownStage()
       },
-      onSelectCell: (lane, row) => { selectCell(lane, row) },
+      onSelectCell: (lane, row) => {
+        // One-way sync from stage → UI state; never call setSelection() back into stage!
+        selectedLane.value = wrap(lane, 5)
+        selectedRow.value = wrap(row, ARCHIVE_ROWS)
+      },
       onActivateCell: (lane, row) => {
-        selectCell(lane, row)
+        selectedLane.value = wrap(lane, 5)
+        selectedRow.value = wrap(row, ARCHIVE_ROWS)
         void activateSelected()
       },
       onFrame: (frame, clarity, detail) => {
@@ -369,6 +373,7 @@ async function mountStage() {
       restartDecryption: () => { instance.restartDecryption() },
       setHeroTrack: (info) => { instance.setHeroTrack(info) },
       setSelection: (lane, row) => { instance.setSelection(lane, row) },
+      stepSelection: (dLane, dRow) => { instance.stepSelection(dLane, dRow) },
       setDetailOverlay: (overlay) => { instance.setDetailOverlay(overlay) },
       setTheme: (theme) => { instance.setTheme(theme) },
       setPaused: (paused) => { instance.setPaused(paused) },
@@ -405,12 +410,16 @@ function selectCell(lane: number, row: number) {
 }
 
 function moveColumn(delta: number) {
-  selectCell(selectedLane.value + delta, selectedRow.value)
+  const handle = getUnifiedStageHandle()
+  if (handle) handle.stepSelection(delta, 0)
+  else selectCell(selectedLane.value + delta, selectedRow.value)
   void refreshArchiveDeck()
 }
 
 function moveRow(delta: number) {
-  selectCell(selectedLane.value, selectedRow.value + delta)
+  const handle = getUnifiedStageHandle()
+  if (handle) handle.stepSelection(0, delta)
+  else selectCell(selectedLane.value, selectedRow.value + delta)
 }
 
 async function activateSelected() {
@@ -532,20 +541,6 @@ function onKeydown(event: KeyboardEvent) {
   }
 }
 
-function onWheel(event: WheelEvent) {
-  if (!mounted || !rhineState.enabled) return
-  if (drawerOpen.value || isShowPlayerDetail.value || stageUI.viewerOpen) return
-  if (event.ctrlKey) return
-  const host = hostRef.value
-  if (!host || !(event.target instanceof Node) || !host.contains(event.target)) return
-  if (Math.abs(event.deltaY) < 3) return
-  event.preventDefault()
-  const now = performance.now()
-  if (now < wheelLock) return
-  wheelLock = now + 170
-  moveRow(event.deltaY > 0 ? 1 : -1)
-}
-
 function onWindowFocus() {
   void refreshArchiveDeck()
   void refreshSaved()
@@ -611,7 +606,6 @@ onMounted(async() => {
   mounted = true
   anchorUnsub = onStageAnchor(handleAnchor)
   window.addEventListener('keydown', onKeydown, true)
-  window.addEventListener('wheel', onWheel, { passive: false })
   window.addEventListener('focus', onWindowFocus)
   void refreshArchiveDeck()
   void refreshSaved()
@@ -629,7 +623,6 @@ onMounted(async() => {
 onBeforeUnmount(() => {
   mounted = false
   window.removeEventListener('keydown', onKeydown, true)
-  window.removeEventListener('wheel', onWheel)
   window.removeEventListener('focus', onWindowFocus)
   window.clearInterval(dataTimer)
   dataTimer = 0
