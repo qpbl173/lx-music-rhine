@@ -118,6 +118,15 @@ module.exports = {
         },
       },
       {
+        // Rhine 3D assets: emitted as standalone files, never inlined.
+        test: /\.glb$/,
+        include: path.join(__dirname, '../../src/renderer/rhine/three/assets'),
+        type: 'asset/resource',
+        generator: {
+          filename: 'rhine-assets/[name]-[contenthash:8][ext]',
+        },
+      },
+      {
         // Rhine MiSans shards: never inline as base64 (shards are 1.6KB–100KB).
         // Emitted to dist/rhine-fonts/ and referenced relatively (works under file://).
         test: /\.(woff2?|eot|ttf|otf)(\?.*)?$/,

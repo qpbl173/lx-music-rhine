@@ -17,11 +17,20 @@
   <script>
     (() => {
       // Rhine skin: apply data-rhine before first paint to avoid a flash.
-      // Keys are localStorage-only (`rhine.*`), never LX app settings. Default: ON + dark.
+      // Keys are localStorage-only (`rhine.*`), never LX app settings.
+      // Phase 3A (D2): default ON + warm-paper light; old profiles migrate once.
       try {
+        const version = localStorage.getItem('rhine.prefsVersion')
+        let appearance
+        if (version !== '3a') {
+          appearance = 'light'
+          localStorage.setItem('rhine.appearance', appearance)
+          localStorage.setItem('rhine.prefsVersion', '3a')
+        } else {
+          appearance = localStorage.getItem('rhine.appearance') === 'dark' ? 'dark' : 'light'
+        }
         const enabled = localStorage.getItem('rhine.enabled')
         if (enabled !== '0') {
-          const appearance = localStorage.getItem('rhine.appearance') === 'light' ? 'light' : 'dark'
           document.documentElement.setAttribute('data-rhine', appearance)
         }
       } catch (e) {}

@@ -4,8 +4,9 @@
 
 - 主仓库：`lx-music-desktop`（上游 `lyswhut/lx-music-desktop`，基线 `v2.12.7`）
 - 只读参考库：`RhineLabUI`（`LBEILC/RhineLabUI`，**严禁修改其中任何文件**，只读其规范、源码与资产）
-- 当前阶段：**Phase 2（2D 设计底座 + 主壳层）**。范围内仅：`src/renderer/rhine/` 独立设计底座、`App.vue` 不可交互 HUD 装饰层、`layout/{Aside,Toolbar,PlayBar}`、顶栏 Rhine 开关/亮暗入口、以及 `html[data-rhine]` 作用域下 `base/{Btn,Input,Tab,SliderBar}`、`common/ProgressBar`、`material/SearchInput` 的样式映射。明确冻结：`PlayDetail/`、`base/{Menu,Popup}`、`material/Modal.vue`、`plugins/Dialog/`、`VirtualizedList.vue`、`src/main/`、`src/common/`、`core/`、`store/`、`event/`、`src/renderer-lyric/`。
-- 历史阶段：Phase 0 + Phase 1（建库、立规、架构测绘，commit `7a907da`）。
+- 当前阶段：**Phase 3A（3D 底座 + 播放详情页高保真复刻 + 亮色默认）**。范围内：`src/renderer/rhine/three/` 3D 底座与资产、`PlayDetail` 在 `html[data-rhine]` 下的图 3 复刻版（关闭 Rhine 时 100% 原版）、`rhine` 偏好默认亮色与迁移、顶栏 `RHINE LAB` 标识、开启 Rhine 时隐藏原生设置页换色入口、E-001 单行 `webgl: true`。Phase 3A **仍冻结**：`base/{Menu,Popup}`、`material/Modal.vue`、`plugins/Dialog/`、`VirtualizedList.vue`、`src/main/`（E-001 单行除外）、`src/common/`、`core/`、`store/`、`event/`、`src/renderer-lyric/`。
+- Phase 3B（下轮）：主界面 3D 透明档案盒循环阵列 + 镜头无缝进出详情 + `ARCHIVE INDEX` 2D 浮层。
+- 历史阶段：Phase 0 + Phase 1（建库、立规、架构测绘，commit `7a907da`）；Phase 2（2D 设计底座 + 主壳层，commit `6a7f0ac`）。
 
 ---
 
@@ -53,22 +54,23 @@
 1. 修改前先读 `docs/LX_UI_MAP.md`（现有前端地图与高风险清单）与 `docs/RHINE_DESIGN_SPEC.md`（设计 Token 与映射规范）。
 2. 每阶段只做已批准范围内的改动；阶段结束提交前自查上述 6 条红线。
 3. `RhineLabUI/` 永远只读；禁止在其中执行安装、构建、写入。
-4. 构建与验证：`npm run dev` 拉起窗口验证；本轮已知环境：Node v22.23.2 / npm 10.9.8 / Electron 43.8.13，主窗口 `webPreferences.webgl: false`（见 `docs/LX_UI_MAP.md` 风险 R0）。
+4. 构建与验证：`npm run dev` 拉起窗口验证；本轮已知环境：Node v22.23.2 / npm 10.9.8 / Electron 43.8.13；主窗口 `webPreferences.webgl` 已按 E-001 在 Phase 3A 改为 `true`（见例外登记）。
 5. 不修改 `package-lock.json` 的运行期漂移；新增依赖必须说明理由并单独提交。
 6. 提交信息使用中文或中英混合的 Conventional Commits（如 `feat(rhine): ...`、`docs(rhine): ...`）。
 
 ---
 
-## 三、已拍板的产品决策（2026-12-27 Phase 1 验收会，长期有效）
+## 三、已拍板的产品决策（2026-12-27 Phase 1 验收会立，Phase 3A 修订）
 
 | 编号 | 决策 | 内容与约束 |
 | --- | --- | --- |
-| A1 | 3D 使用范围 | 3D 仅用于播放详情页的透明封套（Phase 4 接入）；歌单 / 搜索 / 榜单保持高性能 2D 虚拟列表；3D 歌单阵列仅作未来实验项，不排期。 |
-| B1 | WebGL 开关（**延期执行**） | 批准未来在 `src/main/modules/winMain/main.ts` 将 `webgl: false` 改为 `webgl: true` 的 **1 行例外**（见例外登记 E-001）。**Phase 2 与 Phase 3 仍禁止修改 `src/main/`**，留待 Phase 4 接入 3D 时再改这 1 行。 |
+| A2（原 A1 升级） | 3D 使用范围 | 主界面 3D 透明档案盒循环阵列（Phase 3B）+ 播放详情页 3D 双环透明封套与 360° 拆解查看器（Phase 3A）；同时保留「纯 2D / 超级性能模式」一键降级开关；歌单 / 搜索 / 榜单仍保持高性能 2D 虚拟列表。 |
+| B1 | WebGL 开关（**已落地**） | 见例外登记 E-001：`src/main/modules/winMain/main.ts` 仅 `webgl: false → true` 一行，已于 Phase 3A 落地。 |
 | C1 | 启动动画 | 日常启动采用 ≤1.8s 的精简 HUD 启动条（Phase 5 实现）；完整开场动画放进设置中作为手动重播入口。 |
-| D1 | 默认外观 | 默认启用**暗色**模式，提供一键切换亮色；但亮色与暗色两套配色在 Phase 2 起均需按 `docs/RHINE_DESIGN_SPEC.md` 完整高标准实现，不得敷衍亮色。 |
+| D2（原 D1 修订） | 默认外观 | 默认启用**亮色**（暖灰白底 `#eae5e1`），对齐 RhineLabUI 图 1 / 图 3 招牌视觉；暗色模式保留一键切换并同样高标准实现。Phase 2 遗留的 `rhine.appearance` 旧值通过版本号一次性迁移到亮色默认，之后用户手动切换正常持久化。 |
 | E1 | 皮肤开关 | Rhine 作为独立皮肤开关：`html[data-rhine="dark" \| "light"]`；关闭时移除该属性即 **100% 回到 LX 原版**（所有 Rhine 规则必须限定在 `html[data-rhine]` 下）；开启 Rhine 时在视觉上隐藏/屏蔽原生换色入口。 |
-| — | 偏好存储 | 同意 `rhine.enabled`（`'1'` / `'0'`）、`rhine.appearance`（`'dark'` / `'light'`）等莱茵专属偏好存入 `localStorage`，不触碰 `src/common/defaultSetting.ts` 与 `config_v2.json`；缺省回退为「开启 + 暗色」。首屏防闪烁由 `src/renderer/index.html` 内联脚本在渲染前挂载 `data-rhine`。 |
+| — | 偏好存储 | 同意 `rhine.enabled`（`'1'` / `'0'`）、`rhine.appearance`（`'dark'` / `'light'`）等莱茵专属偏好存入 `localStorage`，不触碰 `src/common/defaultSetting.ts` 与 `config_v2.json`；缺省回退为「开启 + 亮色」。首屏防闪烁由 `src/renderer/index.html` 内联脚本在渲染前挂载 `data-rhine`。 |
+| — | 新增依赖（Phase 3A 批准） | `three`（`^0.183.0`）、`@types/three`、`@kitlangton/rolling-number`（`0.4.1`，需一并核对并移植 `RhineLabUI/scripts/patch-rolling-number.mjs` 的补丁与 MIT 许可声明）。 |
 
 ---
 
@@ -78,6 +80,6 @@
 
 | 编号 | 登记日期 | 涉及条款 | 文件 | 改动内容 | 批准方式 / 状态 |
 | --- | --- | --- | --- | --- | --- |
-| E-001 | 2026-12-27 | 红线 1（核心业务零侵入：`src/main/`） | `src/main/modules/winMain/main.ts` | 主窗口 `webPreferences.webgl: false` → `true`（1 行），用于 Phase 4 播放详情页 3D 透明封套 | 用户 Phase 2 指令拍板 **B1** 书面批准；**延期执行**：Phase 2 / Phase 3 仍禁止修改 `src/main/`，仅可在 Phase 4 落地这 1 行；未落地前不得在代码中实现 |
+| E-001 | 2026-12-27 | 红线 1（核心业务零侵入：`src/main/`） | `src/main/modules/winMain/main.ts` | 主窗口 `webPreferences.webgl: false` → `true`（1 行），用于播放详情页 3D 透明封套 / 360° 查看器 | 用户 Phase 1 验收拍板 **B1** 书面批准、Phase 3A 指令要求立即落地；**已落地（2026-12-27，Phase 3A）**，严格限定该 1 行 |
 
 _除上表外暂无其他例外。_

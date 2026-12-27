@@ -1,6 +1,6 @@
 <template lang="pug">
 transition(enter-active-class="animated slideInRight" leave-active-class="animated slideOutDown" @after-enter="handleAfterEnter" @after-leave="handleAfterLeave")
-  div(v-if="isShowPlayerDetail" :class="[$style.container, { fullscreen: isFullscreen }]" @contextmenu="handleContextMenu")
+  div(v-if="isShowPlayerDetail && !rhineState.enabled" :class="[$style.container, { fullscreen: isFullscreen }]" @contextmenu="handleContextMenu")
     div(:class="$style.bg")
     //- div(:class="$style.bg" :style="bgStyle")
     //- div(:class="$style.bg2")
@@ -23,6 +23,8 @@ transition(enter-active-class="animated slideInRight" leave-active-class="animat
       play-bar(v-if="visibled")
     transition(enter-active-class="animated-slow fadeIn" leave-active-class="animated-slow fadeOut")
       common-audio-visualizer(v-if="appSetting['player.audioVisualization'] && visibled")
+transition(name="rhine-detail" appear)
+  RhinePlayDetail(v-if="rhineState.enabled && isShowPlayerDetail")
 </template>
 
 
@@ -48,6 +50,8 @@ import ControlBtnsRightHeader from './ControlBtnsRightHeader.vue'
 import { registerAutoHideMounse, unregisterAutoHideMounse } from './autoHideMounse'
 import { appSetting } from '@renderer/store/setting'
 import { closeWindow, maxWindow, minWindow, setFullScreen } from '@renderer/utils/ipc'
+import { rhineState } from '@renderer/rhine/theme'
+import RhinePlayDetail from '@renderer/rhine/components/RhinePlayDetail.vue'
 
 export default {
   name: 'CorePlayDetail',
@@ -57,6 +61,7 @@ export default {
     LyricPlayer,
     PlayBar,
     MusicComment,
+    RhinePlayDetail,
   },
   setup() {
     const visibled = ref(false)
@@ -100,6 +105,7 @@ export default {
 
     return {
       appSetting,
+      rhineState,
       playMusicInfo,
       isShowPlayerDetail,
       isShowPlayComment,

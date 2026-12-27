@@ -1,5 +1,12 @@
 <template>
   <div :class="[$style.toolbar, { [$style.fullscreen]: isFullscreen }, appSetting['common.controlBtnPosition'] == 'left' ? $style.controlBtnLeft : $style.controlBtnRight]">
+    <div v-if="rhineState.enabled" :class="$style.rhineBrand" aria-hidden="true">
+      <span :class="$style.rhineMark">R/L</span>
+      <span :class="$style.rhineBrandCopy">
+        <b>RHINE LAB</b>
+        <i>SYNTHESIZE INFORMATION</i>
+      </span>
+    </div>
     <SearchInput />
     <RhineControls />
     <div v-if="appSetting['common.controlBtnPosition'] == 'left'" :class="$style.logo">L X</div>
@@ -13,6 +20,7 @@ import { appSetting } from '@renderer/store/setting'
 import ControlBtns from './ControlBtns.vue'
 import SearchInput from './SearchInput.vue'
 import RhineControls from '@renderer/rhine/components/RhineControls.vue'
+import { rhineState } from '@renderer/rhine/theme'
 
 </script>
 
@@ -63,6 +71,7 @@ import RhineControls from '@renderer/rhine/components/RhineControls.vue'
   position: relative;
   padding-left: 16px;
   gap: 10px;
+  justify-content: flex-start;
   &::before {
     content: '';
     flex: none;
@@ -73,15 +82,65 @@ import RhineControls from '@renderer/rhine/components/RhineControls.vue'
   }
 }
 :global(html[data-rhine]) .logo {
+  display: none;
+}
+
+/* Rhine Lab brand lockup (visible only while Rhine is on; drag area preserved) */
+.rhineBrand {
+  -webkit-app-region: drag;
   display: flex;
   align-items: center;
-  height: @height-toolbar;
-  padding: 0 16px;
-  color: var(--rhine-ink);
+  gap: 9px;
+  flex: none;
+  height: 100%;
+  padding-right: 6px;
+  margin-right: auto;
+  user-select: none;
+  pointer-events: none;
+}
+.rhineMark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  background: var(--rhine-ink);
+  color: var(--rhine-paper);
   font-family: var(--rhine-font);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 2.4px;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: .2px;
+  line-height: 1;
+}
+.rhineBrandCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  line-height: 1;
+  b {
+    color: var(--rhine-ink);
+    font-family: var(--rhine-font);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 1.9px;
+    white-space: nowrap;
+  }
+  i {
+    color: var(--rhine-muted);
+    font-family: var(--rhine-font);
+    font-size: 7px;
+    font-style: normal;
+    font-weight: 500;
+    letter-spacing: 1.1px;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 1100px), (max-height: 650px) {
+  .rhineBrandCopy i { display: none; }
+  .rhineBrand { padding-right: 0; }
+}
+@media (max-width: 900px), (max-height: 600px) {
+  .rhineBrandCopy { display: none; }
 }
 
 </style>
