@@ -2,6 +2,12 @@ import '@common/error'
 import { createApp } from 'vue'
 
 import './core/globalData'
+// Rhine design foundation (tokens + MiSans 400/600 + appearance state)
+import '@renderer/rhine/tokens/rhine.css'
+import '@renderer/rhine/tokens/rhine-primary.css'
+import '@renderer/rhine/tokens/size.css'
+import '@renderer/rhine/fonts'
+import { initRhineTheme } from '@renderer/rhine/theme'
 
 import '@renderer/event'
 
@@ -26,6 +32,9 @@ import { initSetting } from './store/setting'
 
 import './worker'
 import { saveViewPrevState } from './utils/data'
+
+// Apply Rhine appearance state before the app mounts (first-paint guard lives in index.html)
+initRhineTheme()
 
 // sync(store, router)
 

@@ -27,6 +27,7 @@ module.exports = {
       '@root': path.join(__dirname, '../../src'),
       '@main': path.join(__dirname, '../../src/main'),
       '@renderer': path.join(__dirname, '../../src/renderer'),
+      '@rhine': path.join(__dirname, '../../src/renderer/rhine'),
       '@lyric': path.join(__dirname, '../../src/renderer-lyric'),
       '@static': path.join(__dirname, '../../src/static'),
       '@common': path.join(__dirname, '../../src/common'),
@@ -117,7 +118,18 @@ module.exports = {
         },
       },
       {
+        // Rhine MiSans shards: never inline as base64 (shards are 1.6KB–100KB).
+        // Emitted to dist/rhine-fonts/ and referenced relatively (works under file://).
         test: /\.(woff2?|eot|ttf|otf)(\?.*)?$/,
+        include: path.join(__dirname, '../../src/renderer/rhine/fonts'),
+        type: 'asset/resource',
+        generator: {
+          filename: 'rhine-fonts/[name]-[contenthash:8][ext]',
+        },
+      },
+      {
+        test: /\.(woff2?|eot|ttf|otf)(\?.*)?$/,
+        exclude: path.join(__dirname, '../../src/renderer/rhine/fonts'),
         type: 'asset',
         parser: {
           dataUrlCondition: {

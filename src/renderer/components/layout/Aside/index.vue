@@ -52,4 +52,43 @@ import NavBar from './NavBar.vue'
   // -webkit-app-region: no-drag;
 }
 
+/* ---------- Rhine skin (scoped; off = untouched) ---------- */
+:global(html[data-rhine]) .aside {
+  background: transparent;
+}
+:global(html[data-rhine]) .logo {
+  position: relative;
+  height: var(--rhine-toolbar-h);
+  line-height: var(--rhine-toolbar-h);
+  padding: 0;
+  opacity: 1;
+  font-family: var(--rhine-font);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 2.4px;
+  color: var(--rhine-ink);
+  border-bottom: 1px solid var(--rhine-line);
+  box-sizing: border-box;
+  user-select: none;
+  &::before {
+    content: '';
+    display: inline-block;
+    width: 5px;
+    height: 5px;
+    margin-right: 6px;
+    vertical-align: middle;
+    background: var(--rhine-accent);
+  }
+  &::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    bottom: -1px;
+    width: 100%;
+    height: 1px;
+    background: linear-gradient(to right, var(--rhine-line) 0 60%, transparent 60%);
+    opacity: 0;
+  }
+}
+
 </style>

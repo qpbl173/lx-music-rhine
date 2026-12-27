@@ -103,5 +103,42 @@ onBeforeUnmount(() => {
   transition: opacity 0.2s ease-in-out;
 }
 
+/* ---------- Rhine skin: square 1px terminal buttons (scoped; off = untouched) ---------- */
+:global(html[data-rhine]) .controlBtn {
+  opacity: .85;
+  padding: 0 6px;
+  gap: 6px;
+  justify-content: center;
+  &.hover {
+    opacity: 1;
+  }
+}
+:global(html[data-rhine]) .btn {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--rhine-line);
+  border-radius: 0;
+  background: transparent !important;
+  color: var(--rhine-muted);
+  transition: border-color .2s ease, color .2s ease, background-color .2s ease;
+  svg {
+    width: 100%;
+    height: 100%;
+    padding: 3px;
+    box-sizing: border-box;
+    opacity: .6;
+  }
+  &:hover {
+    border-color: var(--rhine-accent);
+    color: var(--rhine-accent);
+    svg { opacity: 1; }
+  }
+  &.close:hover {
+    border-color: var(--rhine-close-bg);
+    background: var(--rhine-close-bg) !important;
+    color: var(--rhine-close-fg);
+  }
+}
 
 </style>

@@ -171,4 +171,28 @@ export default {
   cursor: pointer;
 }
 
+/* ---------- Rhine skin (scoped; off = untouched) ---------- */
+:global(html[data-rhine]) .sliderContent {
+  opacity: .85;
+  &:hover {
+    opacity: 1;
+  }
+}
+:global(html[data-rhine]) .slider {
+  height: 3px;
+  border-radius: 0;
+  background-color: var(--rhine-line-soft);
+  overflow: visible;
+  // HUD ticks underneath the 3px rail (no layout impact; absolutely positioned children stay inside sliderMask)
+  background-image: repeating-linear-gradient(to right, var(--rhine-line) 0, var(--rhine-line) 1px, transparent 1px, transparent 10px);
+  background-size: 100% 3px;
+  background-position: left bottom;
+  background-repeat: no-repeat;
+}
+:global(html[data-rhine]) .sliderBar {
+  border-radius: 0;
+  background-color: var(--rhine-accent);
+  box-shadow: none;
+}
+
 </style>

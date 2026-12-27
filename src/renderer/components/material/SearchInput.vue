@@ -321,5 +321,62 @@ export default {
   }
 }
 
+/* ---------- Rhine skin: terminal query field (scoped; off = untouched) ---------- */
+:global(html[data-rhine]) .container {
+  width: 34%;
+}
+:global(html[data-rhine]) .search {
+  border: 1px solid var(--rhine-line);
+  border-radius: 0;
+  background-color: transparent;
+  box-sizing: border-box;
+  transition: border-color .2s ease, background-color .2s ease;
+  .form {
+    height: 26px;
+    input {
+      border-radius: 0;
+      color: var(--rhine-ink);
+      font-size: 12px;
+      letter-spacing: .02em;
+      padding: 0 6px;
+      line-height: 26px;
+      &::placeholder {
+        color: var(--rhine-muted);
+        text-transform: uppercase;
+        letter-spacing: .1em;
+        font-size: 10px;
+      }
+    }
+    button {
+      border-radius: 0 !important;
+      padding: 4px 6px;
+      color: var(--rhine-muted);
+      &:hover {
+        background-color: var(--rhine-accent-soft);
+        color: var(--rhine-accent);
+      }
+    }
+  }
+  &.active {
+    background-color: var(--rhine-field);
+    border-color: var(--rhine-accent);
+    box-shadow: none;
+  }
+  .list {
+    background-color: var(--rhine-panel);
+    border: 1px solid var(--rhine-accent);
+    border-top: 0;
+    font-size: 12px;
+    li {
+      padding: 7px 6px;
+      border-bottom: 1px solid var(--rhine-line-soft);
+      color: var(--rhine-ink);
+      &.select {
+        background-color: var(--rhine-accent-soft);
+        color: var(--rhine-accent);
+      }
+    }
+  }
+}
 
 </style>

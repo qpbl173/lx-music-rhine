@@ -1,0 +1,63 @@
+/* RhineLabUI × LX Music — Part 2: fixed-pixel HUD tokens.
+   Every value that must NOT be rescaled by postcss-pxtorem lives here as a
+   CSS custom property (pxtorem only rewrites literal px in whitelisted props). */
+
+html[data-rhine] {
+  /* geometry (matches LX layout.less @width-app-left / @height-toolbar / @height-player) */
+  --rhine-aside-w: 64px;
+  --rhine-toolbar-h: 54px;
+  --rhine-player-h: 66px;
+  --rhine-radius: 0px;
+  --rhine-radius-root: 6px;
+
+  /* HUD lines & ticks */
+  --rhine-tick-w: 2px;
+  --rhine-tick-h: 12px;
+  --rhine-tick-h-hover: 24px;
+  --rhine-tick-h-active: 33px;
+  --rhine-tick-cell-w: 14px;
+  --rhine-tick-cell-h: 40px;
+  --rhine-tick-gap: 12px;
+  --rhine-notch: 8px;
+  --rhine-corner: 14px;
+
+  /* type scale (HUD) */
+  --rhine-fs-tiny: 10px;
+  --rhine-fs-label: 11px;
+  --rhine-fs-body: 13px;
+  --rhine-fs-title: 15px;
+  --rhine-fs-counter: 40px;
+  --rhine-ls-label: 1.6px;
+  --rhine-lh-label: 1.4;
+
+  /* spacing */
+  --rhine-gap-1: 4px;
+  --rhine-gap-2: 8px;
+  --rhine-gap-3: 12px;
+  --rhine-gap-4: 16px;
+
+  /* motion */
+  --rhine-dur-fast: 150ms;
+  --rhine-dur-normal: 260ms;
+  --rhine-dur-roll: 460ms;
+  --rhine-dur-reveal: 950ms;
+  --rhine-reveal-line-delay: 220ms;
+  --rhine-rn-blur: .35;
+  --rhine-rn-edge: .08em;
+
+  /* control skin */
+  --rhine-ctrl-h: 26px;
+  --rhine-ctrl-pad-x: 10px;
+  --rhine-switch-w: 30px;
+  --rhine-switch-h: 16px;
+}
+
+/* Small window tiers (828x540 smallest; 920x600 small; >=1114 wide).
+   The window has resizable:false, so media queries against the viewport are
+   stable per window-size preset. */
+@media (max-width: 960px), (max-height: 620px) {
+  html[data-rhine] {
+    --rhine-hide-secondary: 1; /* decorative codes/ticks hidden */
+    --rhine-fs-counter: 28px;
+  }
+}

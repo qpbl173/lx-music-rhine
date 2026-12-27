@@ -1,11 +1,12 @@
 <template>
   <div ref="dom_menu" :class="$style.menu">
     <ul :class="$style.list" role="toolbar">
-      <li v-for="item in menus" :key="item.to" :class="$style.navItem" role="presentation">
+      <li v-for="(item, index) in menus" :key="item.to" :class="$style.navItem" role="presentation">
         <router-link :class="[$style.link, {[$style.active]: $route.meta.name == item.name}]" role="tab" :aria-selected="$route.meta.name == item.name" :to="item.to" :aria-label="item.tips">
           <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" :viewBox="item.iconSize" :height="item.size" :width="item.size" space="preserve">
             <use :xlink:href="item.icon" />
           </svg>
+          <span :class="$style.code" aria-hidden="true">{{ String(index + 1).padStart(2, '0') }}</span>
         </router-link>
       </li>
     </ul>
@@ -202,11 +203,84 @@ export default {
   }
 }
 
-// .icon {
-//   // margin-bottom: 5px;
-//   &> svg {
-//     width: 32%;
-//   }
-// }
+.code {
+  display: none;
+}
+
+/* ---------- Rhine skin: archive section navigation (scoped; off = untouched) ---------- */
+:global(html[data-rhine]) .list {
+  position: relative;
+  padding-top: 6px;
+}
+:global(html[data-rhine]) .navItem {
+  border-bottom: 1px solid var(--rhine-line-soft);
+  &:last-child {
+    border-bottom: 0;
+  }
+}
+:global(html[data-rhine]) .link {
+  color: var(--rhine-muted);
+  background-color: transparent;
+  transition: color .2s ease, background-color .2s ease;
+  svg {
+    opacity: .82;
+  }
+  &:before {
+    width: 2px;
+    height: 100%;
+    border-radius: 0;
+    background-color: var(--rhine-accent);
+    transform: translateX(-100%);
+  }
+  &.active {
+    color: var(--rhine-ink);
+    background-color: var(--rhine-accent-softer);
+    svg {
+      opacity: 1;
+    }
+    &:before {
+      transform: translateX(0);
+    }
+    &:hover {
+      background-color: var(--rhine-accent-softer);
+      color: var(--rhine-ink);
+    }
+  }
+  &:hover {
+    color: var(--rhine-accent);
+    &:not(.active) {
+      opacity: 1;
+      background-color: var(--rhine-accent-softer);
+    }
+  }
+  &:active:not(.active) {
+    opacity: 1;
+    background-color: var(--rhine-accent-soft);
+  }
+}
+:global(html[data-rhine]) .code {
+  display: block;
+  position: absolute;
+  right: 5px;
+  bottom: 4px;
+  font-family: var(--rhine-font);
+  font-size: 8px;
+  line-height: 1;
+  letter-spacing: .08em;
+  font-variant-numeric: tabular-nums;
+  color: var(--rhine-muted);
+  opacity: .55;
+  pointer-events: none;
+}
+:global(html[data-rhine]) .link.active .code {
+  color: var(--rhine-accent);
+  opacity: 1;
+}
+/* small window tiers: hide secondary HUD numbering */
+@media (max-width: 960px), (max-height: 620px) {
+  :global(html[data-rhine]) .code {
+    display: none;
+  }
+}
 
 </style>

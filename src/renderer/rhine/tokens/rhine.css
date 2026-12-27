@@ -1,0 +1,135 @@
+/* RhineLabUI × LX Music — Part 1: semantic palette + LX variable remap.
+   Scoped to html[data-rhine='light' | 'dark']; removing the attribute restores
+   LX's original theme 100% (no selector outside this attribute is styled here). */
+
+html[data-rhine] {
+  --rhine-hairline: 1px;
+  --rhine-font: 'MiSans', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --rhine-ease: cubic-bezier(.22, .61, .36, 1);
+  --rhine-wave-row: 34ms;
+  --rhine-wave-col: 110ms;
+}
+
+/* ---------- LIGHT (暖灰纸面 + 墨色印刷) ---------- */
+html[data-rhine='light'] {
+  --rhine-ink: #080a08;
+  --rhine-ink-rgb: 8, 10, 8;
+  --rhine-muted: #77756d;
+  --rhine-muted-rgb: 119, 117, 109;
+  --rhine-line: #aaa59a;
+  --rhine-line-rgb: 170, 165, 154;
+  --rhine-line-soft: rgba(170, 165, 154, .42);
+  --rhine-paper: #eae5e1;
+  --rhine-paper-rgb: 234, 229, 225;
+  --rhine-panel: #edebe4;
+  --rhine-panel-rgb: 237, 235, 228;
+  --rhine-field: #e7e3d9;
+  --rhine-field-rgb: 231, 227, 217;
+  --rhine-accent: #9b7247;
+  --rhine-accent-rgb: 155, 114, 71;
+  --rhine-accent-soft: rgba(155, 114, 71, .13);
+  --rhine-accent-softer: rgba(155, 114, 71, .07);
+  --rhine-accent-deep: #e4d5c1;
+  --rhine-app-bg: #d9d3cc;
+  --rhine-content-bg: #eae5e1;
+  --rhine-selection-bg: #080a08;
+  --rhine-selection-fg: #eae5e1;
+  --rhine-close-bg: #8f4a3a;
+  --rhine-close-fg: #f4eee8;
+  --rhine-shadow: rgba(8, 10, 8, .16);
+  --rhine-paper-tint: rgba(234, 229, 225, .92);
+  --rhine-grain-opacity: .035;
+}
+
+/* ---------- DARK (烟灰观测台 + 暖白字) ---------- */
+html[data-rhine='dark'] {
+  --rhine-ink: #e0e3dc;
+  --rhine-ink-rgb: 224, 227, 220;
+  --rhine-muted: #a6b0b1;
+  --rhine-muted-rgb: 166, 176, 177;
+  --rhine-line: #536166;
+  --rhine-line-rgb: 83, 97, 102;
+  --rhine-line-soft: rgba(83, 97, 102, .5);
+  --rhine-paper: #11181b;
+  --rhine-paper-rgb: 17, 24, 27;
+  --rhine-panel: #202a2f;
+  --rhine-panel-rgb: 32, 42, 47;
+  --rhine-field: #2a363b;
+  --rhine-field-rgb: 42, 54, 59;
+  --rhine-accent: #c5a16b;
+  --rhine-accent-rgb: 197, 161, 107;
+  --rhine-accent-soft: rgba(197, 161, 107, .16);
+  --rhine-accent-softer: rgba(197, 161, 107, .08);
+  --rhine-accent-deep: rgba(197, 161, 107, .24);
+  --rhine-app-bg: #0a0f11;
+  --rhine-content-bg: #11181b;
+  --rhine-selection-bg: #e0e3dc;
+  --rhine-selection-fg: #11181b;
+  --rhine-close-bg: #8f4a3a;
+  --rhine-close-fg: #f4eee8;
+  --rhine-shadow: rgba(0, 0, 0, .45);
+  --rhine-paper-tint: rgba(17, 24, 27, .92);
+  --rhine-grain-opacity: .05;
+}
+
+/* ---------- Remap legacy LX semantic variables (only while Rhine is on) ---------- */
+html[data-rhine] {
+  --color-app-background: var(--rhine-app-bg);
+  --color-content-background: var(--rhine-content-bg);
+  --color-main-background: var(--rhine-paper);
+  --color-nav-font: var(--rhine-ink);
+
+  --color-font: var(--rhine-ink);
+  --color-font-label: var(--rhine-muted);
+  --color-primary-font: var(--rhine-accent);
+  --color-primary-font-hover: var(--rhine-ink);
+  --color-primary-font-active: var(--rhine-accent);
+  --color-primary-background: transparent;
+  --color-primary-background-hover: var(--rhine-accent-soft);
+  --color-primary-background-active: var(--rhine-accent-deep);
+  --color-button-font: var(--rhine-ink);
+  --color-button-font-selected: var(--rhine-selection-fg);
+  --color-button-background: transparent;
+  --color-button-background-selected: var(--rhine-accent);
+  --color-button-background-hover: var(--rhine-accent-soft);
+  --color-button-background-active: var(--rhine-accent-deep);
+  --color-list-header-border-bottom: 1px solid var(--rhine-line);
+  --color-btn-hide: var(--rhine-line);
+  --color-btn-min: var(--rhine-line);
+  --color-btn-close: var(--rhine-close-bg);
+  --color-badge-primary: var(--rhine-accent);
+  --color-badge-secondary: var(--rhine-ink);
+  --color-badge-tertiary: var(--rhine-muted);
+  --background-image: none;
+}
+
+html[data-rhine='light'] {
+  --color-000: #f4f1ee; --color-050: #f0ece8; --color-100: #eae5e1; --color-150: #e2ddd7;
+  --color-200: #d8d2ca; --color-250: #c8c2b9; --color-300: #b9b3a9; --color-350: #aaa59a;
+  --color-400: #9a958b; --color-450: #8a867d; --color-500: #77756d; --color-550: #6c6a63;
+  --color-600: #615f58; --color-650: #56544e; --color-700: #4a4843; --color-750: #3f3d39;
+  --color-800: #33322e; --color-850: #262522; --color-900: #191815; --color-950: #10100d;
+  --color-1000: #080a08;
+}
+
+html[data-rhine='dark'] {
+  --color-000: #0b1113; --color-050: #0e1417; --color-100: #11181b; --color-150: #151d21;
+  --color-200: #1a2328; --color-250: #202a2f; --color-300: #253136; --color-350: #2a363b;
+  --color-400: #334148; --color-450: #415057; --color-500: #536166; --color-550: #647378;
+  --color-600: #7b8a8f; --color-650: #8e9b9f; --color-700: #9fa9ac; --color-750: #aab3b5;
+  --color-800: #b7bebf; --color-850: #c2c8c7; --color-900: #cfd4d1; --color-950: #d8dcd8;
+  --color-1000: #e0e3dc;
+}
+
+/* Typography: MiSans only while Rhine is on; body rule beats reset.less html-level fonts */
+html[data-rhine] body {
+  font-family: var(--rhine-font);
+  -webkit-font-smoothing: antialiased;
+}
+html[data-rhine] ::selection {
+  background: var(--rhine-accent);
+  color: var(--rhine-paper);
+}
+html[data-rhine] * {
+  scrollbar-color: var(--rhine-line) transparent;
+}

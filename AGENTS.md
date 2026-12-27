@@ -4,7 +4,8 @@
 
 - 主仓库：`lx-music-desktop`（上游 `lyswhut/lx-music-desktop`，基线 `v2.12.7`）
 - 只读参考库：`RhineLabUI`（`LBEILC/RhineLabUI`，**严禁修改其中任何文件**，只读其规范、源码与资产）
-- 本轮范围：Phase 0 + Phase 1（建库、立规、架构测绘）。**禁止修改 `src/` 下任何源码**（含 `src/renderer/`）。
+- 当前阶段：**Phase 2（2D 设计底座 + 主壳层）**。范围内仅：`src/renderer/rhine/` 独立设计底座、`App.vue` 不可交互 HUD 装饰层、`layout/{Aside,Toolbar,PlayBar}`、顶栏 Rhine 开关/亮暗入口、以及 `html[data-rhine]` 作用域下 `base/{Btn,Input,Tab,SliderBar}`、`common/ProgressBar`、`material/SearchInput` 的样式映射。明确冻结：`PlayDetail/`、`base/{Menu,Popup}`、`material/Modal.vue`、`plugins/Dialog/`、`VirtualizedList.vue`、`src/main/`、`src/common/`、`core/`、`store/`、`event/`、`src/renderer-lyric/`。
+- 历史阶段：Phase 0 + Phase 1（建库、立规、架构测绘，commit `7a907da`）。
 
 ---
 
@@ -58,8 +59,25 @@
 
 ---
 
-## 三、例外登记（初始为空）
+## 三、已拍板的产品决策（2026-12-27 Phase 1 验收会，长期有效）
+
+| 编号 | 决策 | 内容与约束 |
+| --- | --- | --- |
+| A1 | 3D 使用范围 | 3D 仅用于播放详情页的透明封套（Phase 4 接入）；歌单 / 搜索 / 榜单保持高性能 2D 虚拟列表；3D 歌单阵列仅作未来实验项，不排期。 |
+| B1 | WebGL 开关（**延期执行**） | 批准未来在 `src/main/modules/winMain/main.ts` 将 `webgl: false` 改为 `webgl: true` 的 **1 行例外**（见例外登记 E-001）。**Phase 2 与 Phase 3 仍禁止修改 `src/main/`**，留待 Phase 4 接入 3D 时再改这 1 行。 |
+| C1 | 启动动画 | 日常启动采用 ≤1.8s 的精简 HUD 启动条（Phase 5 实现）；完整开场动画放进设置中作为手动重播入口。 |
+| D1 | 默认外观 | 默认启用**暗色**模式，提供一键切换亮色；但亮色与暗色两套配色在 Phase 2 起均需按 `docs/RHINE_DESIGN_SPEC.md` 完整高标准实现，不得敷衍亮色。 |
+| E1 | 皮肤开关 | Rhine 作为独立皮肤开关：`html[data-rhine="dark" \| "light"]`；关闭时移除该属性即 **100% 回到 LX 原版**（所有 Rhine 规则必须限定在 `html[data-rhine]` 下）；开启 Rhine 时在视觉上隐藏/屏蔽原生换色入口。 |
+| — | 偏好存储 | 同意 `rhine.enabled`（`'1'` / `'0'`）、`rhine.appearance`（`'dark'` / `'light'`）等莱茵专属偏好存入 `localStorage`，不触碰 `src/common/defaultSetting.ts` 与 `config_v2.json`；缺省回退为「开启 + 暗色」。首屏防闪烁由 `src/renderer/index.html` 内联脚本在渲染前挂载 `data-rhine`。 |
+
+---
+
+## 四、例外登记
 
 > 任何突破红线的改动必须由用户批准后在此登记：日期 / 条款 / 文件 / 改动内容 / 批准方式。未登记即视为违规。
 
-_（暂无）_
+| 编号 | 登记日期 | 涉及条款 | 文件 | 改动内容 | 批准方式 / 状态 |
+| --- | --- | --- | --- | --- | --- |
+| E-001 | 2026-12-27 | 红线 1（核心业务零侵入：`src/main/`） | `src/main/modules/winMain/main.ts` | 主窗口 `webPreferences.webgl: false` → `true`（1 行），用于 Phase 4 播放详情页 3D 透明封套 | 用户 Phase 2 指令拍板 **B1** 书面批准；**延期执行**：Phase 2 / Phase 3 仍禁止修改 `src/main/`，仅可在 Phase 4 落地这 1 行；未落地前不得在代码中实现 |
+
+_除上表外暂无其他例外。_

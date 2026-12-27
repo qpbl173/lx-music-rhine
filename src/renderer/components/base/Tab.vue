@@ -117,4 +117,31 @@ export default {
     transition-property: transform, opacity;
   }
 }
+
+/* ---------- Rhine skin (scoped; off = untouched) ---------- */
+:global(html[data-rhine]) .list {
+  gap: 22px;
+}
+:global(html[data-rhine]) .listItem {
+  color: var(--rhine-muted);
+  font-family: var(--rhine-font);
+  font-size: 12px;
+  letter-spacing: .06em;
+  transition: color .2s ease;
+  &:hover {
+    color: var(--rhine-ink);
+  }
+  &.active {
+    color: var(--rhine-ink);
+    > .label::after {
+      background-color: var(--rhine-accent);
+      border-radius: 0;
+      height: 2px;
+    }
+  }
+}
+:global(html[data-rhine]) .label {
+  padding: var(--rhine-gap-2) 0;
+}
+
 </style>

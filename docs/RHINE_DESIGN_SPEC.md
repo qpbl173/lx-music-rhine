@@ -278,6 +278,10 @@ html[data-rhine='dark'] {
 
 ---
 
-## 10. 移植登记（初始为空）
+## 10. 移植登记
 
-_（暂无。每次复制 RhineLabUI 资产/代码时追加：日期 / 源路径 / 目标路径 / 许可 / 修改说明。）_
+| 日期 | 源路径（RhineLabUI，只读） | 目标路径（lx-music-desktop） | 许可 / 署名 | 修改说明 |
+| --- | --- | --- | --- | --- |
+| 2026-12-27 | `public/fonts/misans-webfont-4.3.1/{400,600}/` 及 `NOTICE.txt`、`MiSans-license.pdf` | `src/renderer/rhine/fonts/misans/{regular,demibold}/`、`src/renderer/rhine/fonts/{NOTICE.txt,MiSans-license.pdf}` | 小米 MiSans 免费商用许可（随附许可与 NOTICE 原样保留，不得移除） | 仅保留 400 / 600 两字重（共 376 个 `unicode-range` 分片，`@font-face` 376 条）；重写 `rhine-fonts.css` 的 `src` 指向 webpack `asset/resource` 输出路径 `rhine-fonts/[name]-[hash:8][ext]`，禁用 base64 内联 |
+
+> 说明：`src/renderer/rhine/` 下的组件与动效工具（`RhineNumber`、`RhineTicks`、`RhineFrame`、`RhineSwitch`、`RhineTag`、`RhineReveal`、`RhineControls` 及 `motion/*`）为按 `RHINE_DESIGN_SPEC.md` 规范原创实现的 Vue 3 / TypeScript 代码，未直接复制 `RhineLabUI` 源文件，故不列入上表；后续阶段如复制其源码/Shader/GLB 须继续在此登记。

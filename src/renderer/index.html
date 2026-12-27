@@ -16,6 +16,15 @@
   </div>
   <script>
     (() => {
+      // Rhine skin: apply data-rhine before first paint to avoid a flash.
+      // Keys are localStorage-only (`rhine.*`), never LX app settings. Default: ON + dark.
+      try {
+        const enabled = localStorage.getItem('rhine.enabled')
+        if (enabled !== '0') {
+          const appearance = localStorage.getItem('rhine.appearance') === 'light' ? 'light' : 'dark'
+          document.documentElement.setAttribute('data-rhine', appearance)
+        }
+      } catch (e) {}
       const formatLang = (lang = 'en') => {
         if (lang === 'zh-cn') return 'zh-Hans'
         if (lang === 'zh-tw') return 'zh-Hant'

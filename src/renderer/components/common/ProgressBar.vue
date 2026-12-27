@@ -141,4 +141,31 @@ export default {
   transition-duration: 0.2s;
 }
 
+/* ---------- Rhine skin: ticked 2px hairline progress (scoped; off = untouched) ---------- */
+:global(html[data-rhine]) .progress {
+  height: 7px;
+  border-radius: 0;
+  background-color: transparent;
+  background-image: repeating-linear-gradient(to right, var(--rhine-line) 0, var(--rhine-line) 1px, transparent 1px, transparent 8px);
+  background-size: 100% 3px;
+  background-position: left bottom;
+  background-repeat: no-repeat;
+  border-bottom: 1px solid var(--rhine-line-soft);
+  box-sizing: border-box;
+}
+:global(html[data-rhine]) .progressBar {
+  top: auto;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 0;
+}
+:global(html[data-rhine]) .progressBar2 {
+  background-color: var(--rhine-ink);
+}
+:global(html[data-rhine]) .progressBar3 {
+  background-color: var(--rhine-accent);
+  box-shadow: none;
+  opacity: 1;
+}
+
 </style>

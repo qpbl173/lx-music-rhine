@@ -9,14 +9,24 @@
     </div>
     <div :class="$style.infoContent">
       <div :class="$style.title" :aria-label="title + $t('copy_tip')" @click="handleCopy(title)">
-        {{ title }}
+        <template v-if="rhineState.enabled">
+          <RhineReveal :text="title" :trigger="musicInfo.id || title" :duration="560" :line-delay="0" />
+        </template>
+        <template v-else>{{ title }}</template>
       </div>
       <div :class="$style.status">{{ statusText }}</div>
     </div>
     <div :class="$style.timeContent">
-      <span>{{ nowPlayTimeStr }}</span>
-      <span style="margin: 0 1px;">/</span>
-      <span>{{ maxPlayTimeStr }}</span>
+      <template v-if="rhineState.enabled">
+        <RhineNumber class="rhine-time" :value="nowPlayTimeStr" :duration="420" />
+        <span :class="$style.timeSep">/</span>
+        <RhineNumber class="rhine-time" :value="maxPlayTimeStr" :duration="420" />
+      </template>
+      <template v-else>
+        <span>{{ nowPlayTimeStr }}</span>
+        <span style="margin: 0 1px;">/</span>
+        <span>{{ maxPlayTimeStr }}</span>
+      </template>
     </div>
     <!-- <play-progress /> -->
     <control-btns />
@@ -48,6 +58,9 @@ import { computed } from '@common/utils/vueTools'
 import { useRouter } from '@common/utils/vueRouter'
 import { clipboardWriteText } from '@common/utils/electron'
 import ControlBtns from './ControlBtns.vue'
+import RhineNumber from '@renderer/rhine/components/RhineNumber.vue'
+import RhineReveal from '@renderer/rhine/components/RhineReveal.vue'
+import { rhineState } from '@renderer/rhine/theme'
 // import PlayProgress from './PlayProgress'
 import usePlayProgress from '@renderer/utils/compositions/usePlayProgress'
 // import { lyric } from '@renderer/core/share/lyric'
@@ -72,6 +85,8 @@ export default {
   name: 'CorePlayBar',
   components: {
     ControlBtns,
+    RhineNumber,
+    RhineReveal,
     // PlayProgress,
   },
   setup() {
@@ -139,6 +154,7 @@ export default {
       playPrev,
       handleToMusicLocation,
       isShowPlayerDetail,
+      rhineState,
     }
   },
 }
@@ -304,6 +320,100 @@ export default {
   }
   &:active {
     opacity: 0.6;
+  }
+}
+
+.timeSep {
+  margin: 0 3px;
+  opacity: .55;
+}
+
+/* ---------- Rhine skin: square cover + HUD typography (scoped; off = untouched) ---------- */
+:global(html[data-rhine]) .player {
+  padding: 8px 8px 6px;
+  &::before {
+    opacity: 1;
+    background-color: var(--rhine-paper);
+  }
+}
+:global(html[data-rhine]) .progress {
+  padding-bottom: 5px;
+}
+:global(html[data-rhine]) .picContent {
+  padding: 5px 0;
+  box-sizing: border-box;
+  img {
+    border-radius: 0;
+    border: 1px solid var(--rhine-line);
+    box-shadow: none;
+    box-sizing: border-box;
+  }
+  .emptyPic {
+    border-radius: 0;
+    border: 1px solid var(--rhine-line);
+    background-color: var(--rhine-field);
+    color: var(--rhine-accent);
+    font-family: var(--rhine-font);
+    font-weight: 600;
+    letter-spacing: 2px;
+  }
+}
+:global(html[data-rhine]) .infoContent {
+  padding-left: 12px;
+  font-size: 12px;
+  line-height: 1.45;
+  border-left: 1px solid var(--rhine-line-soft);
+  margin-left: 8px;
+  min-height: 34px;
+}
+:global(html[data-rhine]) .title {
+  font-family: var(--rhine-font);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--rhine-ink);
+  letter-spacing: .02em;
+  max-width: 100%;
+}
+:global(html[data-rhine]) .status {
+  padding-top: 1px;
+  height: 18px;
+  font-size: 11px;
+  color: var(--rhine-muted);
+  letter-spacing: .04em;
+}
+:global(html[data-rhine]) .timeContent {
+  color: var(--rhine-muted);
+  font-size: 12px;
+  letter-spacing: .06em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+:global(html[data-rhine]) .playBtnContent {
+  gap: 16px;
+  padding-right: 12px;
+}
+:global(html[data-rhine]) .playBtn {
+  color: var(--rhine-ink);
+  transition: color .2s ease, opacity .2s ease;
+  svg {
+    filter: none;
+  }
+  &:hover {
+    color: var(--rhine-accent);
+    opacity: 1;
+  }
+  &:active {
+    opacity: .7;
+  }
+}
+
+@media (max-width: 900px), (max-height: 600px) {
+  :global(html[data-rhine]) .timeContent {
+    display: none;
+  }
+  :global(html[data-rhine]) .playBtnContent {
+    gap: 12px;
+    padding-right: 8px;
   }
 }
 

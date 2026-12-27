@@ -125,4 +125,30 @@ export default {
   font-size: 12px;
 }
 
+/* ---------- Rhine skin (scoped; off = untouched) ---------- */
+:global(html[data-rhine]) .input {
+  border: 1px solid var(--rhine-line);
+  border-radius: 0;
+  padding: var(--rhine-gap-1) var(--rhine-gap-2);
+  color: var(--rhine-ink);
+  background-color: var(--rhine-field);
+  font-family: var(--rhine-font);
+  font-size: 13px;
+  transition: border-color .2s ease, background-color .2s ease;
+  &::placeholder {
+    color: var(--rhine-muted);
+  }
+  &:hover {
+    border-color: var(--rhine-muted);
+    background-color: var(--rhine-field);
+  }
+  &:focus {
+    border-color: var(--rhine-accent);
+    background-color: var(--rhine-field);
+  }
+  &[disabled] {
+    opacity: .38;
+  }
+}
+
 </style>
