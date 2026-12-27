@@ -45,12 +45,9 @@ const winEvent = () => {
   })
   browserWindow.on('leave-full-screen', () => {
     global.lx.event_app.main_window_fullscreen(false)
-
-    // macOS needs here to set resizable to false after exiting full screen
-    if (isMac) {
-      if (browserWindow?.resizable) {
-        browserWindow.setResizable(false)
-      }
+    // E-002: keep main window resizable after exiting full screen.
+    if (browserWindow && !browserWindow.resizable) {
+      browserWindow.setResizable(true)
     }
   })
 
@@ -104,8 +101,10 @@ export const createWindow = () => {
     hasShadow: global.envParams.cmdParams.dt,
     // enableRemoteModule: false,
     // icon: join(global.__static, isWin ? 'icons/256x256.ico' : 'icons/512x512.png'),
-    resizable: false,
-    maximizable: false,
+    resizable: true,
+    maximizable: true,
+    minWidth: 828,
+    minHeight: 540,
     fullscreenable: true,
     roundedCorners: global.envParams.cmdParams.dt,
     show: false,
@@ -197,7 +196,8 @@ export const minimize = () => {
 }
 export const maximize = () => {
   if (!browserWindow) return
-  browserWindow.maximize()
+  if (browserWindow.isMaximized()) browserWindow.unmaximize()
+  else browserWindow.maximize()
 }
 export const unmaximize = () => {
   if (!browserWindow) return
@@ -259,8 +259,8 @@ export const setFullScreen = (isFullscreen: boolean): boolean => {
       browserWindow.setFullScreen(isFullscreen)
     } else {
       browserWindow.setFullScreen(isFullscreen)
-      // windows/linux need to set resizable to true after exiting full screen
-      if (!isMac) browserWindow.setResizable(isFullscreen)
+      // E-002: keep window freely resizable after exiting full screen.
+      if (!isMac) browserWindow.setResizable(true)
     }
   } else {
     browserWindow.setFullScreen(isFullscreen)

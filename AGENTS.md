@@ -4,9 +4,8 @@
 
 - 主仓库：`lx-music-desktop`（上游 `lyswhut/lx-music-desktop`，基线 `v2.12.7`）
 - 只读参考库：`RhineLabUI`（`LBEILC/RhineLabUI`，**严禁修改其中任何文件**，只读其规范、源码与资产）
-- 当前阶段：**Phase 3B（唯一持久 3D 主舞台循环阵列 + 1→2 级无缝镜头转场 + 专辑封面磨砂基板 + ARCHIVE INDEX 2D 曲库抽屉）**，Phase 3A 已验收并归档于 commit `ead6a51`。Phase 3B 范围内：`src/renderer/rhine/three/unifiedStage.ts` 唯一持久全屏 3D 舞台（`App.vue` 按需动态挂载）、`rhine/components/{RhineStage,RhineArchiveDrawer}.vue`、`rhine/{archiveData,stageState,stageBridge}.ts`、`RhinePlayDetail.vue` 共享舞台模式、`rhine/three/label.ts` `drawCoverSubstrate` 封面基板（同步 360° 查看器 `viewerStage.ts`）、`rhine.fixed2d` / `rhine.perf2d` 降级开关、`PlayProgress.vue` 单行时间。Phase 3B **仍冻结**：`base/{Menu,Popup}`、`material/Modal.vue`、`plugins/Dialog/`、`VirtualizedList.vue`、`src/main/`（E-001 单行除外）、`src/common/`、`core/`、`store/`、`event/`、`src/renderer-lyric/`。
-- Phase 4（下轮）：待用户验收 Phase 3B 后下达（候选：精简 HUD 启动条、可选交互音效等）。
-- 历史阶段：Phase 0 + Phase 1（建库、立规、架构测绘，commit `7a907da`）；Phase 2（2D 设计底座 + 主壳层，commit `6a7f0ac`）；Phase 3A（3D 底座 + 播放详情页高保真复刻 + 亮色默认，commit `ead6a51`）。
+- 当前阶段：**Phase 4（去双环纯专辑玻璃壳 + 动态抽屉数 + 悬停微型档案签 + 3D 交互逻辑/抽屉单顶栏/窗口自由缩放）**。Phase 3A 已归档于 `ead6a51`，Phase 3B 已归档于 `b82214f`。
+- 历史阶段：Phase 0 + Phase 1（建库、立规、架构测绘，commit `7a907da`）；Phase 2（2D 设计底座 + 主壳层，commit `6a7f0ac`）；Phase 3A（3D 底座 + 播放详情页高保真复刻 + 亮色默认，commit `ead6a51`）；Phase 3B（唯一持久 3D 主舞台 + 1→2 级无缝镜头转场 + ARCHIVE INDEX 抽屉，commit `b82214f`）。
 
 ---
 
@@ -64,7 +63,7 @@
 
 | 编号 | 决策 | 内容与约束 |
 | --- | --- | --- |
-| A2（原 A1 升级，**已落地**） | 3D 使用范围 | 主界面 3D 透明档案盒循环阵列（Phase 3B 已落地：`RhineUnifiedStage` 单一持久场景 + 5 列 × 8 槽循环阵列 + 1→2 级卡片竖直升起镜头无缝转场）+ 播放详情页 3D 双环透明封套与 360° 拆解查看器（Phase 3A 已落地）；左侧封面基板大幅铺入专辑封面（磨砂 ↔ 清晰连续插值，360° 查看器「信息基板」层同步）；同时保留「纯 2D / 超级性能模式」与「固定 2D 曲库」一键降级；歌单 / 搜索 / 榜单仍保持高性能 2D 虚拟列表。 |
+| A2（原 A1 升级，**Phase 4 修订**） | 3D 使用范围 | 主界面 3D 透明档案盒循环阵列（9×32 物理铺满 + 按列动态真实数据槽位 + 鼠标悬停微型档案签 + 一级快捷收藏 + 1→2 级无缝镜头转场）；播放详情页移除 360° 独立查看器入口与内部双环结构，左侧保留纯专辑封面 + 透明玻璃壳与完整对角解密动效；同时保留「纯 2D / 超级性能模式」与「固定 2D 曲库」一键降级；歌单 / 搜索 / 榜单仍保持高性能 2D 虚拟列表。 |
 | B1 | WebGL 开关（**已落地**） | 见例外登记 E-001：`src/main/modules/winMain/main.ts` 仅 `webgl: false → true` 一行，已于 Phase 3A 落地。 |
 | C1 | 启动动画 | 日常启动采用 ≤1.8s 的精简 HUD 启动条（Phase 5 实现）；完整开场动画放进设置中作为手动重播入口。 |
 | D2（原 D1 修订） | 默认外观 | 默认启用**亮色**（暖灰白底 `#eae5e1`），对齐 RhineLabUI 图 1 / 图 3 招牌视觉；暗色模式保留一键切换并同样高标准实现。Phase 2 遗留的 `rhine.appearance` 旧值通过版本号一次性迁移到亮色默认，之后用户手动切换正常持久化。 |
@@ -81,6 +80,7 @@
 
 | 编号 | 登记日期 | 涉及条款 | 文件 | 改动内容 | 批准方式 / 状态 |
 | --- | --- | --- | --- | --- | --- |
-| E-001 | 2026-12-27 | 红线 1（核心业务零侵入：`src/main/`） | `src/main/modules/winMain/main.ts` | 主窗口 `webPreferences.webgl: false` → `true`（1 行），用于播放详情页 3D 透明封套 / 360° 查看器 | 用户 Phase 1 验收拍板 **B1** 书面批准、Phase 3A 指令要求立即落地；**已落地（2026-12-27，Phase 3A）**，严格限定该 1 行 |
+| E-001 | 2026-12-27 | 红线 1（核心业务零侵入：`src/main/`） | `src/main/modules/winMain/main.ts` | 主窗口 `webPreferences.webgl: false` → `true`（1 行），用于播放详情页 3D 透明封套 | 用户 Phase 1 验收拍板 **B1** 书面批准、Phase 3A 指令要求立即落地；**已落地（2026-12-27，Phase 3A）**，严格限定该 1 行 |
+| E-002 | 2026-12-27 | 红线 1（核心业务零侵入：`src/main/`） | `src/main/modules/winMain/main.ts` | 主窗口 `resizable: true, maximizable: true, minWidth: 828, minHeight: 540`；`maximize()` 支持切换最大化/还原；移除 `leave-full-screen` 与 `setFullScreen` 退出全屏时强制 `setResizable(false)` | 用户 Phase 4 专项交互重构指令书面批准；**已落地（2026-12-27，Phase 4）**，仅限窗口缩放与最大化逻辑 |
 
 _除上表外暂无其他例外。_

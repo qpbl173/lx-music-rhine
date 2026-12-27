@@ -24,7 +24,7 @@
       aria-label="ARCHIVE INDEX 曲库索引"
     >
       <div class="rhine-drawer__scrim" aria-hidden="true" @click="requestClose" />
-      <header class="rhine-drawer__chrome">
+      <header class="rhine-drawer__chrome" @dblclick.self="toggleMaximize">
         <div class="rhine-drawer__title">
           <span class="rhine-drawer__lab">RHINE LAB</span>
           <i>/</i>
@@ -51,7 +51,13 @@
           <button type="button" class="rhine-drawer__action" :class="{ 'is-on': rhineState.fixed2d }" @click="toggleFixed2d">
             {{ rhineState.fixed2d ? '返回 3D 阵列' : '固定 2D 曲库' }}
           </button>
-          <button type="button" class="rhine-drawer__close" aria-label="返回 3D 阵列 [ESC]" title="返回 3D 阵列（Esc）" @click="requestClose">✕</button>
+          <button type="button" class="rhine-drawer__action rhine-drawer__action--back" aria-label="返回 3D 阵列 [ESC]" title="返回 3D 阵列（Esc）" @click="requestClose">
+            ← 返回 3D <kbd>ESC</kbd>
+          </button>
+          <span class="rhine-drawer__winsep" aria-hidden="true" />
+          <button type="button" class="rhine-drawer__winbtn" aria-label="最小化" title="最小化" @click="minimize">—</button>
+          <button type="button" class="rhine-drawer__winbtn" aria-label="最大化或还原" title="最大化 / 还原" @click="toggleMaximize">□</button>
+          <button type="button" class="rhine-drawer__winbtn rhine-drawer__winbtn--close" aria-label="关闭程序" title="关闭程序" @click="closeApp">✕</button>
         </div>
       </header>
     </div>
@@ -64,6 +70,7 @@ import { useRouter, useRoute, type RouteLocationNormalizedLoaded } from 'vue-rou
 import { HOTKEY_COMMON } from '@common/hotKey'
 import { isShowPlayerDetail, playMusicInfo } from '@renderer/store/player/state'
 import { setShowPlayerDetail } from '@renderer/store/player/action'
+import { closeWindow, maxWindow, minWindow } from '@renderer/utils/ipc'
 import { rhineState, toggleRhineFixed2d, toggleRhinePerf2d } from '../theme'
 import { stageUI, drawerOpen, closeArchiveDrawer } from '../stageState'
 
@@ -132,6 +139,10 @@ watch(
 function requestClose() {
   closeArchiveDrawer()
 }
+
+const minimize = () => { minWindow() }
+const toggleMaximize = () => { maxWindow() }
+const closeApp = () => { closeWindow() }
 
 function openCurrentDetail() {
   if (!hasTrack.value) return
@@ -374,20 +385,45 @@ html[data-rhine='dark'] .rhine-drawer__scrim { background: rgba(0, 0, 0, .52); }
     color: var(--rhine-paper);
   }
 }
-.rhine-drawer__close {
+.rhine-drawer__action--back {
+  border-color: rgba(var(--rhine-ink-rgb), .32);
+  font-weight: 700;
+  kbd {
+    font-family: inherit;
+    font-size: 7.5px;
+    opacity: .68;
+    border: 1px solid currentColor;
+    padding: 1px 3px;
+    line-height: 1;
+  }
+}
+.rhine-drawer__winsep {
+  width: 1px;
+  height: 16px;
+  background: var(--rhine-line-soft);
+  margin: 0 2px;
+  flex: none;
+}
+.rhine-drawer__winbtn {
   appearance: none;
-  width: 28px;
+  width: 24px;
   height: 28px;
-  border: 1px solid rgba(var(--rhine-ink-rgb), .2);
+  padding: 0;
+  border: 0;
   background: transparent;
   color: var(--rhine-ink);
-  padding: 0;
   font-family: inherit;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1;
   cursor: pointer;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
   transition: background-color 160ms ease, color 160ms ease;
-  &:hover { background: var(--rhine-close-bg); border-color: var(--rhine-close-bg); color: var(--rhine-close-fg); }
+  &:hover { background: var(--rhine-accent-soft); }
+}
+.rhine-drawer__winbtn--close:hover {
+  background: var(--rhine-close-bg);
+  color: var(--rhine-close-fg);
 }
 
 /* fixed 2D library floating return pill — bottom-right, above the LX play bar */
@@ -431,8 +467,8 @@ html[data-rhine='dark'] .rhine-drawer__scrim { background: rgba(0, 0, 0, .52); }
   .rhine-drawer__title em { display: none; }
   .rhine-drawer__title strong { font-size: 11.5px; letter-spacing: .07em; }
   .rhine-drawer__navbtn { padding: 0 6px; font-size: 8px; letter-spacing: .07em; em { display: none; } &::after { left: 6px; right: 6px; } }
-  .rhine-drawer__action { padding: 0 7px; height: 26px; font-size: 8px; letter-spacing: .05em; }
-  .rhine-drawer__close { width: 26px; height: 26px; }
-  .rhine-drawer__actions { gap: 4px; }
+  .rhine-drawer__action { padding: 0 6px; height: 26px; font-size: 8px; letter-spacing: .04em; kbd { display: none; } }
+  .rhine-drawer__winbtn { width: 22px; height: 26px; font-size: 11px; }
+  .rhine-drawer__actions { gap: 3px; }
 }
 </style>

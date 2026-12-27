@@ -13,7 +13,7 @@
     <div class="rhine-stage__grain" aria-hidden="true" />
 
     <!-- top HUD: draggable shell, buttons explicitly no-drag -->
-    <header class="rhine-stage__top" :aria-hidden="String(isShowPlayerDetail)">
+    <header class="rhine-stage__top" :aria-hidden="String(isShowPlayerDetail)" @dblclick.self="toggleMaximize">
       <div class="rhine-stage__brand" aria-label="Rhine Lab — Synthesize Information — Analysis OS">
         <div class="rhine-stage__brand-inner">
           <h1>RHINE LAB</h1>
@@ -50,6 +50,7 @@
         </button>
         <span class="rhine-stage__winsep" aria-hidden="true" />
         <button type="button" class="rhine-stage__winbtn" aria-label="最小化" title="最小化" @click="minimize">—</button>
+        <button type="button" class="rhine-stage__winbtn" aria-label="最大化或还原" title="最大化 / 还原" @click="toggleMaximize">□</button>
         <button type="button" class="rhine-stage__winbtn rhine-stage__winbtn--close" aria-label="关闭" title="关闭" @click="closeApp">✕</button>
       </div>
     </header>
@@ -78,11 +79,46 @@
         <i>·</i>
         <span>{{ selectedItem.album }}</span>
       </div>
-      <button type="button" class="rhine-stage__access" @click="activateSelected">
-        <span>ACCESS FILE</span>
-        <i>→</i>
-      </button>
+      <div class="rhine-stage__callout-actions">
+        <button type="button" class="rhine-stage__access" @click="activateSelected">
+          <span>{{ primaryActionLabel }}</span>
+          <i>→</i>
+        </button>
+        <button
+          v-if="selectedItem.kind === 'track' && selectedItem.music"
+          type="button"
+          class="rhine-stage__save"
+          :class="{ 'is-saved': isSelectedSaved }"
+          :title="isSelectedSaved ? '从我的收藏移除' : '收藏到我的收藏'"
+          :aria-pressed="String(isSelectedSaved)"
+          @click="toggleSelectedSave"
+        >
+          <i>{{ isSelectedSaved ? '♥' : '♡' }}</i>
+          <span>{{ isSelectedSaved ? 'SAVED' : 'SAVE' }}</span>
+        </button>
+      </div>
     </aside>
+
+    <!-- Rhine micro hover archive tag (direct DOM transform; pointer-events: none) -->
+    <div
+      ref="hoverTagRef"
+      class="rhine-hover-tag"
+      aria-hidden="true"
+    >
+      <span class="rhine-hover-tag__thumb">
+        <img v-if="hoverTagCover" :src="hoverTagCover" alt="" />
+        <i v-else>X-{{ hoverTagNumber }}</i>
+      </span>
+      <span class="rhine-hover-tag__body">
+        <span class="rhine-hover-tag__meta">
+          <span>X-{{ hoverTagNumber }} · {{ hoverTagColumnZh }}</span>
+          <i v-if="hoverTagSaved" class="rhine-hover-tag__dot" />
+        </span>
+        <strong class="rhine-hover-tag__title">{{ hoverTagItem?.name || '' }}</strong>
+        <em class="rhine-hover-tag__sub">{{ hoverTagItem?.subtitle || '' }}</em>
+      </span>
+      <span class="rhine-hover-tag__stem" />
+    </div>
 
     <!-- 2D fallback grid when WebGL is lost / unified stage fails to load -->
     <section v-if="stageUI.fallback2d && !isShowPlayerDetail" class="rhine-stage__fallback" aria-label="2D 档案索引兜底">
@@ -121,8 +157,8 @@
       <div class="rhine-stage__select">
         <div class="rhine-stage__micro">ARCHIVE / SELECT</div>
         <div class="rhine-stage__counter">
-          <span class="rhine-stage__counter-main"><RhineRollingNumber :value="selectedRow + 1" :digits="2" /></span>
-          <span class="rhine-stage__counter-total">/ 08</span>
+          <span class="rhine-stage__counter-main"><RhineRollingNumber :value="displayCounterValue" :digits="2" /></span>
+          <span class="rhine-stage__counter-total">/ {{ displayCounterTotal }}</span>
         </div>
         <div class="rhine-stage__foot-left"><i>•</i> SESSION AUTHORIZED</div>
       </div>
@@ -131,17 +167,20 @@
         <div class="rhine-stage__center-row">
           <div class="rhine-stage__ticks">
             <button type="button" class="rhine-ticknav" aria-label="上一份档案（↑）" title="上一份档案 ↑" @click="moveRow(-1)">↑</button>
-            <div class="rhine-stage__tickbar" role="tablist" aria-label="档案槽位 01-08">
+            <div v-if="currentRealCount === 0" class="rhine-stage__tickbar rhine-stage__tickbar--empty" aria-label="暂无档案">
+              <i />
+            </div>
+            <div v-else class="rhine-stage__tickbar" role="tablist" :aria-label="`档案槽位 01-${displayCounterTotal}`">
               <button
-                v-for="n in ARCHIVE_ROWS"
-                :key="n"
+                v-for="tick in tickItems"
+                :key="tick.key"
                 type="button"
                 class="rhine-stage__tick"
-                :class="{ 'is-active': selectedRow === n - 1 }"
+                :class="{ 'is-active': tick.active }"
                 role="tab"
-                :aria-selected="String(selectedRow === n - 1)"
-                :aria-label="`档案 ${String(n).padStart(2, '0')}`"
-                @click="selectCell(selectedLane, n - 1)"
+                :aria-selected="String(tick.active)"
+                :aria-label="`跳转至档案 ${String(tick.targetRow + 1).padStart(2, '0')}`"
+                @click="selectCell(selectedLane, tick.targetRow)"
               >
                 <i />
               </button>
@@ -155,6 +194,7 @@
               <div class="rhine-stage__micro">COLUMN {{ columnCountLabel }}</div>
               <div :key="columnMeta.id" class="rhine-stage__column-name">
                 {{ columnMeta.zh }} <em>{{ columnMeta.short }}</em>
+                <button type="button" class="rhine-stage__expand" title="展开本列全部 2D 列表" @click="expandCurrentColumn">展开全部 ↗</button>
               </div>
             </div>
             <button type="button" class="rhine-colnav" aria-label="下一分类（→）" title="下一分类 →" @click="moveColumn(1)">→</button>
@@ -185,10 +225,11 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from '@common/utils/vueTools'
 import { LIST_IDS } from '@common/constants'
 import { getListMusics } from '@renderer/store/list/listManage'
+import { addListMusics, removeListMusics } from '@renderer/store/list/action'
 import { musicInfo, playMusicInfo, playInfo, isShowPlayerDetail } from '@renderer/store/player/state'
 import { setShowPlayerDetail } from '@renderer/store/player/action'
 import { searchText } from '@renderer/store/search/state'
-import { closeWindow, minWindow } from '@renderer/utils/ipc'
+import { closeWindow, maxWindow, minWindow } from '@renderer/utils/ipc'
 import { rhineState, toggleRhineAppearance, toggleRhinePerf2d } from '../theme'
 import { stageUI, openArchiveDrawer, drawerOpen, triggerStageFallback, retryStage3d } from '../stageState'
 import {
@@ -196,15 +237,19 @@ import {
   getUnifiedStageHandle,
   emitUnifiedStageFrame,
   onStageAnchor,
+  onHoverTag,
+  type HoverTagPayload,
   type UnifiedStageHandle,
 } from '../stageBridge'
 import {
   archiveDeck,
   ARCHIVE_COLUMNS_META,
-  ARCHIVE_ROWS,
+  MAX_ARCHIVE_ROWS,
   refreshArchiveDeck,
   playArchiveItem,
   archiveItemDrawerPath,
+  archiveColumnDrawerPath,
+  archiveItemActionLabel,
   archiveItemTrackInfo,
   archiveItemNumber,
   archiveColumnLabel,
@@ -219,6 +264,7 @@ import RhineRollingClock from './RhineRollingClock.vue'
 const rootRef = ref<HTMLElement | null>(null)
 const hostRef = ref<HTMLElement | null>(null)
 const calloutRef = ref<HTMLElement | null>(null)
+const hoverTagRef = ref<HTMLElement | null>(null)
 
 // Optical letter positions for "ANALYSIS" ported verbatim from RhineLabUI `brand.ts`.
 const BRAND_ANALYSIS_GLYPHS = [...'ANALYSIS'].map((ch, i) => ({
@@ -226,17 +272,23 @@ const BRAND_ANALYSIS_GLYPHS = [...'ANALYSIS'].map((ch, i) => ({
   left: [2, 28, 55, 81, 103, 129, 154, 166][i] ?? 0,
 }))
 
-const selectedLane = ref(2)
-const selectedRow = ref(2)
+const selectedLane = ref(3)
+const selectedRow = ref(0)
+const columnMemory = [0, 0, 0, 0, 0]
+let didPickInitialLane = false
 const ready = ref(false)
 const savedCount = ref(0)
+const savedIds = ref<string[]>([])
+const hoverTagTarget = ref<{ lane: number, slot: number } | null>(null)
 
 const wrap = (value: number, period: number) => ((value % period) + period) % period
+const pad2 = (value: number) => String(Math.max(0, value)).padStart(2, '0')
+const periodOfLane = (lane: number) => Math.max(1, archiveDeck.columns[lane]?.length ?? 1)
 
 const fallbackItem = computed<ArchiveItem>(() => ({
   key: 'pending',
   kind: 'empty',
-  index: selectedLane.value * ARCHIVE_ROWS + selectedRow.value + 1,
+  index: selectedLane.value * MAX_ARCHIVE_ROWS + selectedRow.value + 1,
   lane: selectedLane.value,
   slot: selectedRow.value,
   name: 'ACCESSING ARCHIVE',
@@ -247,11 +299,58 @@ const fallbackItem = computed<ArchiveItem>(() => ({
   badge: 'LOADING',
   empty: true,
 }))
-const selectedItem = computed<ArchiveItem>(() => archiveDeck.columns[selectedLane.value]?.[selectedRow.value] ?? fallbackItem.value)
+const selectedItem = computed<ArchiveItem>(() => {
+  const list = archiveDeck.columns[selectedLane.value] ?? []
+  if (!list.length) return fallbackItem.value
+  return list[wrap(selectedRow.value, list.length)] ?? fallbackItem.value
+})
 const columnItems = computed<ArchiveItem[]>(() => archiveDeck.columns[selectedLane.value] ?? [])
+const currentRealCount = computed(() => archiveDeck.realCounts[selectedLane.value] ?? 0)
+const displayCounterValue = computed(() => (currentRealCount.value === 0 ? 0 : wrap(selectedRow.value, currentRealCount.value) + 1))
+const displayCounterTotal = computed(() => pad2(currentRealCount.value))
 const columnMeta = computed(() => ARCHIVE_COLUMNS_META[selectedLane.value] ?? ARCHIVE_COLUMNS_META[0]!)
 const columnCountLabel = computed(() => archiveColumnCountLabel(selectedLane.value))
 const selectedTrackInfo = computed<ArchiveTrackInfo>(() => archiveItemTrackInfo(selectedItem.value))
+const primaryActionLabel = computed(() => archiveItemActionLabel(selectedItem.value))
+const isSelectedSaved = computed(() => {
+  const id = selectedItem.value.music?.id
+  return !!id && savedIds.value.includes(id)
+})
+
+const tickItems = computed(() => {
+  const real = currentRealCount.value
+  if (real <= 0) return []
+  const activeIdx = wrap(selectedRow.value, real)
+  if (real <= 16) {
+    return Array.from({ length: real }, (_, i) => ({
+      key: `t-${i}`,
+      targetRow: i,
+      active: i === activeIdx,
+    }))
+  }
+  const segments = 12
+  const activeSeg = Math.min(segments - 1, Math.floor((activeIdx / real) * segments))
+  return Array.from({ length: segments }, (_, i) => ({
+    key: `s-${i}`,
+    targetRow: Math.min(real - 1, Math.round((i / (segments - 1)) * (real - 1))),
+    active: i === activeSeg,
+  }))
+})
+
+const hoverTagItem = computed<ArchiveItem | null>(() => {
+  const t = hoverTagTarget.value
+  if (!t) return null
+  const list = archiveDeck.columns[t.lane] ?? []
+  if (!list.length) return null
+  return list[wrap(t.slot, list.length)] ?? null
+})
+const hoverTagNumber = computed(() => archiveItemNumber(hoverTagItem.value ?? undefined))
+const hoverTagCover = computed(() => hoverTagItem.value?.coverUrl ?? '')
+const hoverTagColumnZh = computed(() => (hoverTagTarget.value ? archiveColumnLabel(hoverTagTarget.value.lane).zh : ''))
+const hoverTagSaved = computed(() => {
+  const id = hoverTagItem.value?.music?.id
+  return !!id && savedIds.value.includes(id)
+})
 
 const hasTrack = computed(() => !!playMusicInfo.musicInfo && !!musicInfo.name)
 const nowPlayingName = computed(() => firstText(musicInfo.name, 'UNTITLED ARCHIVE'))
@@ -297,6 +396,7 @@ let stage: RhineUnifiedStage | null = null
 let stageToken = 0
 let mounted = false
 let anchorUnsub: (() => void) | null = null
+let hoverTagUnsub: (() => void) | null = null
 let dataTimer = 0
 
 function applyExternalPause() {
@@ -354,12 +454,18 @@ async function mountStage() {
       },
       onSelectCell: (lane, row) => {
         // One-way sync from stage → UI state; never call setSelection() back into stage!
-        selectedLane.value = wrap(lane, 5)
-        selectedRow.value = wrap(row, ARCHIVE_ROWS)
+        const nextLane = wrap(lane, 5)
+        const nextRow = wrap(row, periodOfLane(nextLane))
+        selectedLane.value = nextLane
+        selectedRow.value = nextRow
+        columnMemory[nextLane] = nextRow
       },
       onActivateCell: (lane, row) => {
-        selectedLane.value = wrap(lane, 5)
-        selectedRow.value = wrap(row, ARCHIVE_ROWS)
+        const nextLane = wrap(lane, 5)
+        const nextRow = wrap(row, periodOfLane(nextLane))
+        selectedLane.value = nextLane
+        selectedRow.value = nextRow
+        columnMemory[nextLane] = nextRow
         void activateSelected()
       },
       onFrame: (frame, clarity, detail) => {
@@ -374,12 +480,14 @@ async function mountStage() {
       setHeroTrack: (info) => { instance.setHeroTrack(info) },
       setSelection: (lane, row) => { instance.setSelection(lane, row) },
       stepSelection: (dLane, dRow) => { instance.stepSelection(dLane, dRow) },
+      setColumnPeriods: (periods) => { instance.setColumnPeriods(periods) },
       setDetailOverlay: (overlay) => { instance.setDetailOverlay(overlay) },
       setTheme: (theme) => { instance.setTheme(theme) },
       setPaused: (paused) => { instance.setPaused(paused) },
       isReady: () => instance.isReady(),
     }
     setUnifiedStageHandle(handle)
+    syncStagePeriods()
     applyExternalPause()
     instance.start()
     await instance.load()
@@ -401,25 +509,62 @@ function currentHeroTrack(): ArchiveTrackInfo {
 // Selection + activation
 // ---------------------------------------------------------------------------
 
+function syncStagePeriods() {
+  getUnifiedStageHandle()?.setColumnPeriods([0, 1, 2, 3, 4].map(lane => periodOfLane(lane)))
+}
+
 function selectCell(lane: number, row: number) {
   const nextLane = wrap(lane, 5)
-  const nextRow = wrap(row, ARCHIVE_ROWS)
+  const nextRow = wrap(row, periodOfLane(nextLane))
   selectedLane.value = nextLane
   selectedRow.value = nextRow
+  columnMemory[nextLane] = nextRow
   getUnifiedStageHandle()?.setSelection(nextLane, nextRow)
 }
 
 function moveColumn(delta: number) {
+  const nextLane = wrap(selectedLane.value + delta, 5)
+  const targetRow = wrap(columnMemory[nextLane] ?? 0, periodOfLane(nextLane))
   const handle = getUnifiedStageHandle()
-  if (handle) handle.stepSelection(delta, 0)
-  else selectCell(selectedLane.value + delta, selectedRow.value)
-  void refreshArchiveDeck()
+  if (handle) {
+    handle.stepSelection(delta, targetRow - selectedRow.value)
+  } else {
+    selectCell(nextLane, targetRow)
+  }
+  void refreshArchiveDeck().then(() => { syncStagePeriods() })
 }
 
 function moveRow(delta: number) {
   const handle = getUnifiedStageHandle()
   if (handle) handle.stepSelection(0, delta)
   else selectCell(selectedLane.value, selectedRow.value + delta)
+}
+
+function expandCurrentColumn() {
+  const path = archiveColumnDrawerPath(selectedLane.value)
+  openArchiveDrawer(path, selectedLane.value === 4)
+}
+
+async function toggleSelectedSave() {
+  const music = selectedItem.value.music
+  if (!music?.id) return
+  const id = music.id
+  try {
+    if (savedIds.value.includes(id)) {
+      await removeListMusics({ listId: LIST_IDS.LOVE, ids: [id] })
+      savedIds.value = savedIds.value.filter(item => item !== id)
+    } else {
+      await addListMusics(LIST_IDS.LOVE, [music])
+      savedIds.value = [...savedIds.value, id]
+    }
+    savedCount.value = savedIds.value.length
+    window.setTimeout(() => {
+      void refreshSaved()
+      void refreshArchiveDeck(true).then(() => { syncStagePeriods() })
+    }, 180)
+  } catch (error) {
+    console.warn('[rhine] toggleSelectedSave failed', error)
+  }
 }
 
 async function activateSelected() {
@@ -456,12 +601,16 @@ function openSettingsDrawer() {
 }
 
 const minimize = () => { minWindow() }
+const toggleMaximize = () => { maxWindow() }
 const closeApp = () => { closeWindow() }
 
 async function refreshSaved() {
   try {
     const list = await getListMusics(LIST_IDS.LOVE)
-    savedCount.value = Array.isArray(list) ? list.length : 0
+    if (Array.isArray(list)) {
+      savedIds.value = list.map(item => item.id)
+      savedCount.value = list.length
+    }
   } catch { /* ignore when IPC unavailable */ }
 }
 
@@ -487,6 +636,30 @@ function handleAnchor(anchor: { x: number, y: number } | null) {
   if (left + cw > rect.width - 28) left = rect.width - cw - 28
   if (left < 28) left = 28
   top = Math.max(96, Math.min(rect.height - ch - 148, top))
+  el.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`
+  el.style.opacity = '1'
+}
+
+function handleHoverTag(payload: HoverTagPayload | null) {
+  const el = hoverTagRef.value
+  const root = rootRef.value
+  if (!el || !root) return
+  if (!payload) {
+    el.style.opacity = '0'
+    hoverTagTarget.value = null
+    return
+  }
+  const prev = hoverTagTarget.value
+  if (!prev || prev.lane !== payload.lane || prev.slot !== payload.slot) {
+    hoverTagTarget.value = { lane: payload.lane, slot: payload.slot }
+  }
+  const rect = root.getBoundingClientRect()
+  const w = el.offsetWidth || 220
+  const h = el.offsetHeight || 60
+  const rawX = payload.x - rect.left - w * 0.5
+  const rawY = payload.y - rect.top - h - 14
+  const left = Math.max(14, Math.min(rect.width - w - 14, rawX))
+  const top = Math.max(76, Math.min(rect.height - h - 110, rawY))
   el.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`
   el.style.opacity = '1'
 }
@@ -605,14 +778,24 @@ watch(searchText, () => { void refreshArchiveDeck() })
 onMounted(async() => {
   mounted = true
   anchorUnsub = onStageAnchor(handleAnchor)
+  hoverTagUnsub = onHoverTag(handleHoverTag)
   window.addEventListener('keydown', onKeydown, true)
   window.addEventListener('focus', onWindowFocus)
-  void refreshArchiveDeck()
   void refreshSaved()
+  void refreshArchiveDeck().then(() => {
+    syncStagePeriods()
+    if (!didPickInitialLane) {
+      didPickInitialLane = true
+      const preferred = [3, 0, 2, 1, 4].find(l => (archiveDeck.realCounts[l] ?? 0) > 0)
+      if (preferred !== undefined && preferred !== selectedLane.value) {
+        selectCell(preferred, 0)
+      }
+    }
+  })
   dataTimer = window.setInterval(() => {
     if (document.visibilityState === 'hidden') return
     if (!isShowPlayerDetail.value && !drawerOpen.value && !stageUI.viewerOpen) {
-      void refreshArchiveDeck()
+      void refreshArchiveDeck().then(() => { syncStagePeriods() })
       void refreshSaved()
     }
   }, 9000)
@@ -628,6 +811,8 @@ onBeforeUnmount(() => {
   dataTimer = 0
   anchorUnsub?.()
   anchorUnsub = null
+  hoverTagUnsub?.()
+  hoverTagUnsub = null
   teardownStage()
 })
 </script>
@@ -938,13 +1123,18 @@ html[data-rhine='dark'] .rhine-stage__callout::before {
   i { font-style: normal; opacity: .5; }
   span { overflow: hidden; text-overflow: ellipsis; }
 }
+.rhine-stage__callout-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 20px;
+  margin-top: 22px;
+}
 .rhine-stage__access {
   appearance: none;
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  gap: 36px;
-  margin-top: 22px;
+  gap: 28px;
   padding: 5px 0 6px;
   border: 0;
   border-bottom: 1px solid transparent;
@@ -970,6 +1160,142 @@ html[data-rhine='dark'] .rhine-stage__callout::before {
     border-bottom-color: rgba(var(--rhine-ink-rgb), .45);
     i { transform: translateX(7px); }
   }
+}
+.rhine-stage__save {
+  appearance: none;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 0 6px;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: transparent;
+  color: rgba(var(--rhine-ink-rgb), .65);
+  font-family: inherit;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: .14em;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 220ms ease, border-color 220ms ease;
+  i { font-style: normal; font-size: 12px; line-height: 1; }
+  &:hover { color: #a67d48; border-bottom-color: rgba(166, 125, 72, .5); }
+  &.is-saved { color: #a67d48; }
+}
+.rhine-hover-tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 6;
+  width: 220px;
+  padding: 7px 9px 7px 8px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  pointer-events: none;
+  opacity: 0;
+  will-change: transform, opacity;
+  transition: opacity 120ms ease;
+  background: rgba(234, 229, 225, .92);
+  border: 1px solid rgba(var(--rhine-ink-rgb), .18);
+  border-left: 2px solid #a67d48;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .12);
+}
+html[data-rhine='dark'] .rhine-hover-tag {
+  background: rgba(22, 30, 34, .92);
+  border-color: rgba(255, 255, 255, .16);
+  border-left-color: #c6a36b;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, .38);
+}
+.rhine-hover-tag__thumb {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(var(--rhine-ink-rgb), .08);
+  border: 1px solid rgba(var(--rhine-ink-rgb), .14);
+  overflow: hidden;
+  img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  i { font-style: normal; font-size: 7.5px; font-weight: 700; letter-spacing: .04em; color: var(--rhine-muted); }
+}
+.rhine-hover-tag__body {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.15;
+}
+.rhine-hover-tag__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: .1em;
+  color: var(--rhine-muted);
+  white-space: nowrap;
+}
+.rhine-hover-tag__dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #a67d48;
+  flex: none;
+}
+.rhine-hover-tag__title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--rhine-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rhine-hover-tag__sub {
+  font-style: normal;
+  font-size: 8.5px;
+  color: var(--rhine-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rhine-hover-tag__stem {
+  position: absolute;
+  left: 50%;
+  bottom: -12px;
+  width: 1px;
+  height: 12px;
+  background: #a67d48;
+  opacity: .75;
+}
+.rhine-stage__tickbar--empty {
+  width: 54px;
+  i {
+    display: block;
+    width: 100%;
+    height: 1px;
+    border-bottom: 1px dashed rgba(var(--rhine-ink-rgb), .38);
+  }
+}
+.rhine-stage__expand {
+  appearance: none;
+  border: 0;
+  padding: 0 2px;
+  margin-left: 4px;
+  background: transparent;
+  color: var(--rhine-muted);
+  font-family: inherit;
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 160ms ease;
+  &:hover { color: var(--rhine-accent); }
 }
 @keyframes rhineCalloutRoll {
   from { opacity: 0; transform: translateY(12px); }

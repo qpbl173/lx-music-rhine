@@ -168,29 +168,28 @@ export function drawCoverSubstrate(
     const dx = (W - dw) / 2
     const dy = (H - dh) / 2
     ctx.save()
-    // Muted printed-emulsion grade: keeps album identity while letting the
-    // champagne/amber optics and transparent rings stay foreground.
-    try { ctx.filter = 'saturate(0.72) contrast(0.93) brightness(1.04) sepia(0.07)' } catch { /* older canvas */ }
+    // Clean full-bleed album substrate (no rings occluding it): richer color & lighter warm wash.
+    try { ctx.filter = 'saturate(0.90) contrast(0.97) brightness(1.02) sepia(0.03)' } catch { /* older canvas */ }
     ctx.drawImage(cover, dx, dy, dw, dh)
 
-    // Warm paper wash so every cover shares the RhineLabUI paper tonality.
+    // Subtle warm paper wash so covers harmonize with RhineLabUI paper tonality without muddiness.
     ctx.filter = 'none'
-    ctx.fillStyle = 'rgba(234, 229, 221, 0.26)'
+    ctx.fillStyle = 'rgba(234, 229, 221, 0.10)'
     ctx.fillRect(0, 0, W, H)
 
-    // Soft top light + bottom shade: gives the flat print some plate depth.
+    // Soft top light + bottom shade: gives the flat print plate depth.
     const vertical = ctx.createLinearGradient(0, 0, 0, H)
-    vertical.addColorStop(0, 'rgba(255, 252, 246, 0.12)')
+    vertical.addColorStop(0, 'rgba(255, 252, 246, 0.08)')
     vertical.addColorStop(0.55, 'rgba(234, 229, 221, 0)')
-    vertical.addColorStop(1, 'rgba(36, 31, 26, 0.22)')
+    vertical.addColorStop(1, 'rgba(36, 31, 26, 0.18)')
     ctx.fillStyle = vertical
     ctx.fillRect(0, 0, W, H)
 
-    // Edge vignette keeps focus behind the double-ring window.
-    const vignette = ctx.createRadialGradient(W * 0.5, H * 0.48, Math.min(W, H) * 0.2, W * 0.5, H * 0.5, Math.max(W, H) * 0.64)
+    // Subtle edge vignette keeps focus across the glass plate.
+    const vignette = ctx.createRadialGradient(W * 0.5, H * 0.48, Math.min(W, H) * 0.24, W * 0.5, H * 0.5, Math.max(W, H) * 0.66)
     vignette.addColorStop(0, 'rgba(20, 18, 15, 0)')
-    vignette.addColorStop(0.72, 'rgba(20, 18, 15, 0.08)')
-    vignette.addColorStop(1, 'rgba(20, 18, 15, 0.32)')
+    vignette.addColorStop(0.75, 'rgba(20, 18, 15, 0.05)')
+    vignette.addColorStop(1, 'rgba(20, 18, 15, 0.24)')
     ctx.fillStyle = vignette
     ctx.fillRect(0, 0, W, H)
     ctx.restore()
@@ -228,18 +227,10 @@ export function drawCoverSubstrate(
   ctx.textAlign = 'left'
   ctx.textBaseline = 'alphabetic'
 
-  // Paper grain: fine horizontal print lines.
-  ctx.fillStyle = 'rgba(29, 34, 35, 0.035)'
+  // Paper grain: fine horizontal print lines (top-left stamp removed to avoid
+  // ghosting beneath the crisp 3D RhineHeroLabelPlane).
+  ctx.fillStyle = 'rgba(29, 34, 35, 0.03)'
   for (let y = 0; y < H; y += 7) ctx.fillRect(0, y, W, 1)
-
-  // Restrained top-left stamp (the crisp 3D label plane sits over this area too).
-  ctx.fillStyle = 'rgba(16, 20, 20, 0.82)'
-  ctx.font = `700 ${Math.round(W * 0.036)}px ${FONT}`
-  ctx.fillText('RHINE LAB', W * 0.052, H * 0.105)
-  ctx.font = `600 ${Math.round(W * 0.03)}px ${FONT}`
-  ctx.fillText(`NO.${archiveNumber(info.index)}`, W * 0.052, H * 0.155)
-  ctx.fillStyle = 'rgba(236, 232, 225, 0.72)'
-  ctx.fillRect(W * 0.052, H * 0.172, W * 0.122, 2)
 
   // Plate registration frame + corner brackets.
   ctx.strokeStyle = 'rgba(236, 231, 223, 0.34)'

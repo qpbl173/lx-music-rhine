@@ -17,7 +17,7 @@ import {
 } from './decryption'
 import { drawArchiveLabel, drawCoverSubstrate, loadCover, type ArchiveTrackInfo } from './label'
 import { ArchiveDrag, ArchivePlaneMomentum, type DragPosition, type DragProjection } from './archiveDrag'
-import { emitStageAnchor, type DetailOverlayRefs } from '../stageBridge'
+import { emitHoverTag, emitStageAnchor, type DetailOverlayRefs } from '../stageBridge'
 
 // -----------------------------------------------------------------------------
 // Phase 3B — persistent unified stage (aligned 1:1 with RhineLabUI).
@@ -36,7 +36,6 @@ import { emitStageAnchor, type DetailOverlayRefs } from '../stageBridge'
 // -----------------------------------------------------------------------------
 
 const CONTENT_LANES = 5
-const CONTENT_ROWS = 8
 const LOOP_COLUMNS = 9
 const LOOP_ROWS = 32
 const INITIAL_CAPACITY = LOOP_COLUMNS * LOOP_ROWS
@@ -67,6 +66,17 @@ const DETAIL_LERP_RATE = 5
 const ALIGNMENT_EPSILON = 0.008
 const LABEL_Z = 0.255
 const HOVER_LIFT_HEIGHT = 0.28
+
+/** Outer shell & frame surfaces retained on the hero cassette (no internal double rings). */
+const HERO_SHELL_SURFACES = new Set([
+  'Frosted_Polymer',
+  'Ivory_Edges',
+  'Titanium_Fasteners',
+  'Index_Inlay',
+  'Optical_Diffuser',
+  'Printed_Label',
+  'Amber_Lightguide',
+])
 
 /** Structural shell surfaces retained in the tightly packed looping array. */
 const ARRAY_SHELL_SURFACES = new Set([
@@ -385,6 +395,9 @@ export class RhineUnifiedStage {
   private readonly laneFocus: ScalarSpring
   private targetLane: number
   private targetRow: number
+  private columnPeriods: number[] = [1, 1, 1, 1, 1]
+  private hoverTagVisible = false
+  private readonly hoverTmp = new THREE.Vector3()
   private readonly lift: ScalarSpring = { value: REVEAL_LIFT, velocity: 0 }
   private readonly detail: ScalarSpring = { value: 0, velocity: 0 }
   private readonly idleGain: ScalarSpring = { value: 0, velocity: 0 }
@@ -487,7 +500,7 @@ export class RhineUnifiedStage {
     this.options = options
     this.info = options.track
     const initLane = wrapIndex(options.initialLane ?? 2, CONTENT_LANES)
-    const initRow = wrapIndex(options.initialRow ?? 2, CONTENT_ROWS)
+    const initRow = Math.max(0, Math.round(options.initialRow ?? 0))
     this.targetLane = initLane
     this.targetRow = initRow
     this.selLane = { value: initLane, velocity: 0 }
@@ -613,7 +626,7 @@ export class RhineUnifiedStage {
         // GLTFLoader sanitizes node names; material names keep the original `.025` suffix.
         const rawMat = sourceMat.name ? sourceMat.name : source.name.replace(/^.*__/, '')
         const name = rawMat.replace(/\.\d+$/, '')
-        if (name === 'Carbon_Ink') return
+        if (!HERO_SHELL_SURFACES.has(name)) return
 
         const heroGeometry = source.geometry.clone()
         heroGeometry.applyMatrix4(source.matrixWorld)
@@ -882,12 +895,22 @@ export class RhineUnifiedStage {
     })
   }
 
+  setColumnPeriods(periods: number[]) {
+    this.columnPeriods = Array.from({ length: CONTENT_LANES }, (_, i) => Math.max(1, Math.round(periods[i] ?? 1)))
+    this.writeStats()
+  }
+
+  private periodForLane(lane: number) {
+    return Math.max(1, this.columnPeriods[wrapIndex(lane, CONTENT_LANES)] ?? 1)
+  }
+
   /** Selects a cell using the nearest loop occurrence (shortest rail travel). */
   setSelection(lane: number, row: number) {
     const laneNorm = wrapIndex(lane, CONTENT_LANES)
-    const rowNorm = wrapIndex(row, CONTENT_ROWS)
+    const period = this.periodForLane(laneNorm)
+    const rowNorm = wrapIndex(row, period)
     const nextLane = nearestOccurrence(laneNorm, this.targetLane, CONTENT_LANES)
-    const nextRow = nearestOccurrence(rowNorm, this.targetRow, CONTENT_ROWS)
+    const nextRow = nearestOccurrence(rowNorm, this.targetRow, period)
     this.commitSelectionCell(nextLane, nextRow)
   }
 
@@ -897,7 +920,8 @@ export class RhineUnifiedStage {
     const nextLane = this.targetLane + dLane
     const nextRow = this.targetRow + dRow
     this.commitSelectionCell(nextLane, nextRow)
-    this.options.onSelectCell?.(wrapIndex(nextLane, CONTENT_LANES), wrapIndex(nextRow, CONTENT_ROWS))
+    const period = this.periodForLane(nextLane)
+    this.options.onSelectCell?.(wrapIndex(nextLane, CONTENT_LANES), wrapIndex(nextRow, period))
   }
 
   /** Selects a specific physical (unwrapped) cell — used by drag/pick so travel never jumps across periods. */
@@ -975,8 +999,9 @@ export class RhineUnifiedStage {
     const shiftLane = Math.abs(this.targetLane) > 2048
       ? Math.round((this.targetLane - 2) / CONTENT_LANES) * CONTENT_LANES
       : 0
+    const rowPeriod = this.periodForLane(this.targetLane)
     const shiftRow = Math.abs(this.targetRow) > 2048
-      ? Math.round((this.targetRow - 2) / CONTENT_ROWS) * CONTENT_ROWS
+      ? Math.round((this.targetRow - 2) / rowPeriod) * rowPeriod
       : 0
     if (!shiftLane && !shiftRow) return
     this.targetLane -= shiftLane
@@ -1295,6 +1320,7 @@ export class RhineUnifiedStage {
     this.updateLight()
     this.updateOverlay(frameForUi)
     this.emitAnchor()
+    this.emitHoverTagFrame()
 
     if (this.totalFrames % 2 === 0 && (this.outgoing.length > 0 || this.pulses.length > 0 || this.holdingArchive || this.archiveMomentum !== null || this.mode === 'detail')) {
       this.renderer.shadowMap.needsUpdate = true
@@ -1607,6 +1633,48 @@ export class RhineUnifiedStage {
     this.anchorVisible = true
   }
 
+  private hideHoverTag() {
+    if (this.hoverTagVisible) {
+      this.hoverTagVisible = false
+      emitHoverTag(null)
+    }
+  }
+
+  private emitHoverTagFrame() {
+    const cell = this.hoverCell
+    if (
+      !this.loaded ||
+      this.mode !== 'overview' ||
+      this.detail.value > 0.05 ||
+      this.holdingArchive ||
+      this.externalPaused ||
+      !cell ||
+      (cell.lane === this.targetLane && cell.row === this.targetRow)
+    ) {
+      this.hideHoverTag()
+      return
+    }
+    const key = cellKey(cell.lane, cell.row)
+    const hover = this.hoverLifts.get(key) ?? 0
+    const x = (cell.lane - this.selLane.value) * COLUMN_SPACING
+    const z = (cell.row - this.selRow.value) * ROW_SPACING
+    const y = FLOOR_Y + this.computeField(cell.lane, cell.row) + hover + 3.85
+    const rect = this.container.getBoundingClientRect()
+    this.hoverTmp.set(x, y, z).project(this.camera)
+    if (this.hoverTmp.z < -1 || this.hoverTmp.z > 1) {
+      this.hideHoverTag()
+      return
+    }
+    const period = this.periodForLane(cell.lane)
+    emitHoverTag({
+      x: (this.hoverTmp.x * 0.5 + 0.5) * this.width + rect.left,
+      y: (-this.hoverTmp.y * 0.5 + 0.5) * this.height + rect.top,
+      lane: wrapIndex(cell.lane, CONTENT_LANES),
+      slot: wrapIndex(cell.row, period),
+    })
+    this.hoverTagVisible = true
+  }
+
   // ---------------------------------------------------------------------------
   // Pointer interaction (overview drag/momentum + hover lift + click; detail orbit)
   // ---------------------------------------------------------------------------
@@ -1645,7 +1713,7 @@ export class RhineUnifiedStage {
         const nextRow = Math.round(fromRow + ((goalRow - fromRow) * i) / steps)
         if (nextLane !== this.targetLane || nextRow !== this.targetRow) {
           this.commitSelectionCell(nextLane, nextRow)
-          this.options.onSelectCell?.(wrapIndex(nextLane, CONTENT_LANES), wrapIndex(nextRow, CONTENT_ROWS))
+          this.options.onSelectCell?.(wrapIndex(nextLane, CONTENT_LANES), wrapIndex(nextRow, this.periodForLane(nextLane)))
         }
       }
     } finally {
@@ -1658,6 +1726,7 @@ export class RhineUnifiedStage {
       return
     }
     this.hoverCell = cell ? { ...cell } : null
+    if (!this.hoverCell) this.hideHoverTag()
   }
 
   private cancelArchivePointer() {
@@ -1826,7 +1895,7 @@ export class RhineUnifiedStage {
     const physical = this.pickPhysicalCell(event.clientX, event.clientY)
     if (!physical) return
     const laneNorm = wrapIndex(physical.lane, CONTENT_LANES)
-    const rowNorm = wrapIndex(physical.row, CONTENT_ROWS)
+    const rowNorm = wrapIndex(physical.row, this.periodForLane(laneNorm))
     const key = `${physical.lane}-${physical.row}`
     const now = performance.now()
     const double = this.lastPickKey === key && now - this.lastPickTime < 420
@@ -1902,9 +1971,9 @@ export class RhineUnifiedStage {
     data.detail = this.detail.value.toFixed(3)
     data.lift = this.lift.value.toFixed(3)
     data.lane = String(wrapIndex(Math.round(this.selLane.value), CONTENT_LANES))
-    data.row = String(wrapIndex(Math.round(this.selRow.value), CONTENT_ROWS))
+    data.row = String(wrapIndex(Math.round(this.selRow.value), this.periodForLane(Math.round(this.selLane.value))))
     data.targetLane = String(wrapIndex(this.targetLane, CONTENT_LANES))
-    data.targetRow = String(wrapIndex(this.targetRow, CONTENT_ROWS))
+    data.targetRow = String(wrapIndex(this.targetRow, this.periodForLane(this.targetLane)))
     data.theme = this.themeTarget > 0.5 ? 'dark' : 'light'
     data.paused = paused ? '1' : '0'
     data.pausedBy = this.externalPaused ? 'external' : this.hiddenPaused ? 'hidden' : this.focusPaused ? 'focus' : ''
@@ -1954,6 +2023,7 @@ export class RhineUnifiedStage {
       this.anchorVisible = false
       emitStageAnchor(null)
     }
+    this.hideHoverTag()
     this.resizeObserver?.disconnect()
     this.resizeObserver = null
     document.removeEventListener('visibilitychange', this.onVisibilityBound)

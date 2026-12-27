@@ -143,6 +143,23 @@ html[data-rhine-stage='drawer'][data-rhine-drawer='closing'] #right {
   pointer-events: none;
   transition: opacity 200ms cubic-bezier(.4, 0, 1, 1), top 200ms cubic-bezier(.4, 0, 1, 1);
 }
+/* Eliminate dual-header clutter inside the ARCHIVE INDEX drawer: keep only
+   the search input in the inner #toolbar; outer .rhine-drawer__chrome owns
+   brand, tabs, drawer actions and real window controls. */
+html[data-rhine-stage='drawer'] #toolbar > [class*='rhineBrand'],
+html[data-rhine-stage='drawer'] #toolbar > [class*='cluster'],
+html[data-rhine-stage='drawer'] #toolbar > [class*='control'] {
+  display: none !important;
+}
+html[data-rhine-stage='drawer'] #toolbar {
+  padding-left: 16px;
+  padding-right: 16px;
+  &::before { display: none; }
+}
+html[data-rhine-stage='drawer'] #toolbar > [class*='container'] {
+  width: 100% !important;
+  max-width: 560px;
+}
 @media (max-width: 1040px) {
   html[data-rhine-stage='drawer'] #left {
     left: 16px;

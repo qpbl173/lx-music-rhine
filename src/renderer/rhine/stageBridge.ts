@@ -19,6 +19,7 @@ export interface UnifiedStageHandle {
   setHeroTrack: (info: ArchiveTrackInfo) => void
   setSelection: (lane: number, row: number) => void
   stepSelection: (dLane: number, dRow: number) => void
+  setColumnPeriods: (periods: number[]) => void
   setDetailOverlay: (overlay: DetailOverlayRefs | null) => void
   setTheme: (theme: 'light' | 'dark') => void
   setPaused: (paused: boolean) => void
@@ -68,4 +69,25 @@ export function emitStageAnchor(anchor: StageAnchor | null) {
 export function onStageAnchor(listener: AnchorListener) {
   anchorListeners.add(listener)
   return () => { anchorListeners.delete(listener) }
+}
+
+export interface HoverTagPayload {
+  x: number
+  y: number
+  lane: number
+  slot: number
+}
+
+type HoverTagListener = (payload: HoverTagPayload | null) => void
+const hoverTagListeners = new Set<HoverTagListener>()
+
+export function emitHoverTag(payload: HoverTagPayload | null) {
+  hoverTagListeners.forEach((listener) => {
+    try { listener(payload) } catch { /* ignore */ }
+  })
+}
+
+export function onHoverTag(listener: HoverTagListener) {
+  hoverTagListeners.add(listener)
+  return () => { hoverTagListeners.delete(listener) }
 }

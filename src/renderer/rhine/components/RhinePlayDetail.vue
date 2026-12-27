@@ -7,7 +7,7 @@
   >
     <div class="rhine-detail__atmosphere" aria-hidden="true" />
 
-    <header class="rhine-detail__topbar">
+    <header class="rhine-detail__topbar" @dblclick.self="toggleMaximize">
       <div class="rhine-detail__brand" aria-label="Rhine Lab">
         <span class="rhine-detail__brand-mark">R/L</span>
         <div class="rhine-detail__brand-copy">
@@ -32,6 +32,7 @@
         </button>
         <span class="rhine-detail__winsep" aria-hidden="true" />
         <button type="button" class="rhine-winbtn" aria-label="最小化" title="最小化" @click="minimize">—</button>
+        <button type="button" class="rhine-winbtn" aria-label="最大化或还原" title="最大化 / 还原" @click="toggleMaximize">□</button>
         <button type="button" class="rhine-winbtn rhine-winbtn--close" aria-label="关闭" title="关闭" @click="closeApp">✕</button>
       </div>
     </header>
@@ -70,9 +71,6 @@
           <div class="rhine-caption__no">NO.<RhineRollingNumber :value="archiveIndex" :digits="3" /></div>
           <div class="rhine-caption__sub">INTERNAL DATABASE</div>
           <div class="rhine-caption__hint">DRAG TO INSPECT <span>↔</span></div>
-          <button type="button" class="rhine-caption__viewer" :disabled="shouldUse2d" @click="openViewer">
-            <span>360° 查看文档模型</span><i>↗</i>
-          </button>
         </div>
         <div class="rhine-detail__session">• SESSION AUTHORIZED</div>
       </section>
@@ -249,30 +247,18 @@
     </div>
 
     <DownloadModal v-model:show="downloadShow" :music-info="rawTrack" :list-id="playMusicInfo.listId || undefined" />
-    <RhineModelViewer
-      v-if="viewerOpen"
-      :index="archiveIndex"
-      :theme="rhineState.appearance"
-      :title="track.name"
-      :artist="track.singer"
-      :album="track.album"
-      :source="sourceLabel"
-      :cover="track.picUrl || ''"
-      @close="handleViewerClose"
-      @contextlost="handleViewerContextLost"
-    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent } from 'vue'
+import { computed, reactive, ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { isPlay, status, statusText, musicInfo, playMusicInfo, playInfo, isShowPlayComment } from '@renderer/store/player/state'
 import { setShowPlayerDetail, setShowPlayComment } from '@renderer/store/player/action'
 import { playProgress } from '@renderer/store/player/playProgress'
 import { appSetting, setTogglePlayMode, setVisibleDesktopLyric } from '@renderer/store/setting'
 import { getListMusics } from '@renderer/store/list/listManage'
 import { playNext, playPrev, togglePlay, collectMusic, uncollectMusic } from '@renderer/core/player'
-import { closeWindow, minWindow } from '@renderer/utils/ipc'
+import { closeWindow, maxWindow, minWindow } from '@renderer/utils/ipc'
 import { clipboardWriteText } from '@common/utils/electron'
 import { LIST_IDS } from '@common/constants'
 import LyricPlayer from '@renderer/components/layout/PlayDetail/LyricPlayer.vue'
@@ -280,7 +266,7 @@ import MusicComment from '@renderer/components/layout/PlayDetail/components/Musi
 import SoundEffectBtn from '@renderer/components/common/SoundEffectBtn/index.vue'
 import DownloadModal from '@renderer/components/common/DownloadModal.vue'
 import { rhineState, toggleRhineAppearance, toggleRhinePerf2d } from '../theme'
-import { stageUI, drawerOpen, openArchiveDrawer, triggerStageFallback, retryStage3d } from '../stageState'
+import { stageUI, drawerOpen, openArchiveDrawer, retryStage3d } from '../stageState'
 import { getUnifiedStageHandle, onUnifiedStageFrame, type DetailOverlayRefs } from '../stageBridge'
 import { DocumentDecryption } from '../motion/documentDecryption'
 import RhineRollingNumber from './RhineRollingNumber.vue'
@@ -324,8 +310,6 @@ const SOURCE_LABEL: Record<string, string> = {
   mg: 'MG / 咪咕音乐',
   local: 'LOCAL / 本地文件',
 }
-
-const RhineModelViewer = defineAsyncComponent(async() => (await import(/* webpackChunkName: "rhine-viewer-ui" */ './RhineModelViewer.vue')).default)
 
 const reducedMotion = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -587,7 +571,6 @@ const canRetry3d = computed(() => stageUI.fallback2d && !rhineState.perf2d && !r
 
 let mounted = false
 let stageFrameUnsub: (() => void) | null = null
-const viewerOpen = ref(false)
 const docDecrypt = new DocumentDecryption()
 
 function buildStageTrack() {
@@ -634,21 +617,6 @@ function handleSharedFrame(frame: DecryptionFrame) {
   docDecrypt.update(performance.now() / 1000, frame, reducedMotion())
 }
 
-function openViewer() {
-  if (shouldUse2d.value) return
-  viewerOpen.value = true
-  stageUI.viewerOpen = true
-}
-function handleViewerClose() {
-  viewerOpen.value = false
-  stageUI.viewerOpen = false
-}
-function handleViewerContextLost() {
-  viewerOpen.value = false
-  stageUI.viewerOpen = false
-  triggerStageFallback('WebGL 上下文丢失，已自动回退到纯 2D 封面视图')
-}
-
 function retry3d() {
   retryStage3d()
 }
@@ -682,13 +650,13 @@ watch(trackKey, async() => {
 
 // ---------- window actions ----------
 const minimize = () => { minWindow() }
+const toggleMaximize = () => { maxWindow() }
 const closeApp = () => { closeWindow() }
 const toggleAppearance = () => { toggleRhineAppearance() }
 const togglePerf2d = () => {
   toggleRhinePerf2d()
 }
 const hide = () => {
-  if (viewerOpen.value) return
   setShowPlayerDetail(false)
 }
 const goArchiveIndex = () => {
@@ -698,7 +666,7 @@ const goArchiveIndex = () => {
 
 function onWindowKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape') return
-  if (viewerOpen.value || drawerOpen.value) return
+  if (drawerOpen.value) return
   const target = event.target as HTMLElement | null
   if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
   event.preventDefault()
@@ -748,10 +716,6 @@ onBeforeUnmount(() => {
   stageFrameUnsub?.()
   stageFrameUnsub = null
   unregisterOverlay()
-  if (viewerOpen.value) {
-    viewerOpen.value = false
-    stageUI.viewerOpen = false
-  }
   docDecrypt.destroy()
 })
 </script>

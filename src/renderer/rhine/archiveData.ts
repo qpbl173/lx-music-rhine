@@ -60,18 +60,19 @@ export const ARCHIVE_COLUMNS_META: ArchiveColumnMeta[] = [
   { id: 'search', en: 'QUERY REGISTER', zh: '搜索档案', short: 'SEARCH' },
 ]
 
-export const ARCHIVE_ROWS = 8
+export const MAX_ARCHIVE_ROWS = 32
 export const ARCHIVE_COLUMNS = 5
 
 export const archiveDeck = reactive({
   columns: [[], [], [], [], []] as ArchiveItem[][],
+  realCounts: [0, 0, 0, 0, 0] as number[],
   loaded: false,
 })
 
 const pad2 = (value: number) => String(Math.max(0, value)).padStart(2, '0')
 
 function cellIndex(lane: number, slot: number) {
-  return lane * ARCHIVE_ROWS + slot + 1
+  return lane * MAX_ARCHIVE_ROWS + slot + 1
 }
 
 function makeEmpty(lane: number, slot: number, name?: string, subtitle?: string): ArchiveItem {
@@ -127,35 +128,22 @@ function trackToItem(
   }
 }
 
-function fillColumn(
-  lane: number,
-  items: Array<ArchiveItem | null>,
-  empty?: { name?: string, subtitle?: string, firstOnlyTitle?: boolean },
-): ArchiveItem[] {
-  const valid = items.filter((item): item is ArchiveItem => !!item)
+function applyColumn(lane: number, items: Array<ArchiveItem | null>, empty: { name: string, subtitle: string }) {
+  const valid = items.filter((item): item is ArchiveItem => !!item).slice(0, MAX_ARCHIVE_ROWS)
   if (!valid.length) {
-    return Array.from({ length: ARCHIVE_ROWS }, (_, slot) => {
-      const name = empty?.firstOnlyTitle && slot > 0 ? undefined : empty?.name
-      const subtitle = empty?.name && empty.firstOnlyTitle && slot === 0 ? (empty.subtitle ? `${empty.name} · ${empty.subtitle}` : undefined) : empty?.subtitle
-      return makeEmpty(lane, slot, name, subtitle)
-    })
+    archiveDeck.realCounts[lane] = 0
+    archiveDeck.columns[lane].splice(0, archiveDeck.columns[lane].length, makeEmpty(lane, 0, empty.name, empty.subtitle))
+    return
   }
-  return Array.from({ length: ARCHIVE_ROWS }, (_, slot) => {
-    const source = valid[slot % valid.length]!
-    const index = cellIndex(lane, slot)
-    return {
-      ...source,
-      key: `${source.key}#slot${slot}`,
-      index,
-      lane,
-      slot,
-      badge: slot < valid.length ? source.badge : `${source.badge} · LOOP`,
-    }
-  })
-}
-
-function applyColumn(lane: number, items: ArchiveItem[]) {
-  archiveDeck.columns[lane].splice(0, archiveDeck.columns[lane].length, ...items)
+  archiveDeck.realCounts[lane] = valid.length
+  const normalized = valid.map((source, slot) => ({
+    ...source,
+    key: `${source.key}#slot${slot}`,
+    index: cellIndex(lane, slot),
+    lane,
+    slot,
+  }))
+  archiveDeck.columns[lane].splice(0, archiveDeck.columns[lane].length, ...normalized)
 }
 
 // ---------- column loaders ----------
@@ -165,29 +153,28 @@ async function loadRecentColumn() {
   const items: ArchiveItem[] = []
   const seen = new Set<string>()
   const push = (music: LX.Music.MusicInfo | null | undefined, extras: Partial<ArchiveItem> = {}) => {
-    if (!music || items.length >= ARCHIVE_ROWS) return
+    if (!music || items.length >= MAX_ARCHIVE_ROWS) return
     const id = (music as { id?: string }).id ?? ''
-    const dedupe = `${id}`
-    if (seen.has(dedupe)) return
-    seen.add(dedupe)
+    if (seen.has(id)) return
+    seen.add(id)
     const item = trackToItem(music, lane, items.length, extras)
     if (item) items.push(item)
   }
   const current = playMusicInfo.musicInfo as unknown as LX.Music.MusicInfo | null
   push(current, { badge: 'NOW PLAYING' })
-  for (let i = playedList.length - 1; i >= 0 && items.length < ARCHIVE_ROWS; i--) {
+  for (let i = playedList.length - 1; i >= 0 && items.length < MAX_ARCHIVE_ROWS; i--) {
     const played = playedList[i]
     push(played?.musicInfo as unknown as LX.Music.MusicInfo | null, { badge: 'RECENT', listId: played?.listId ?? undefined })
   }
   try {
     const defaultList = await getListMusics(LIST_IDS.DEFAULT)
-    defaultList.slice(0, ARCHIVE_ROWS).forEach((music, i) => {
+    defaultList.slice(0, MAX_ARCHIVE_ROWS).forEach((music, i) => {
       push(music, { badge: 'TRIAL', listId: LIST_IDS.DEFAULT, listIndex: i })
     })
   } catch { /* IPC unavailable */ }
-  applyColumn(lane, fillColumn(lane, items, {
-    name: 'AWAITING SIGNAL', subtitle: 'PLAY OR ADD A TRACK', firstOnlyTitle: true,
-  }))
+  applyColumn(lane, items, {
+    name: 'AWAITING SIGNAL', subtitle: 'PLAY OR ADD A TRACK',
+  })
 }
 
 async function loadLoveColumn() {
@@ -195,13 +182,13 @@ async function loadLoveColumn() {
   let items: Array<ArchiveItem | null> = []
   try {
     const list = await getListMusics(LIST_IDS.LOVE)
-    items = list.slice(0, ARCHIVE_ROWS).map((music, i) => trackToItem(music, lane, i, {
+    items = list.slice(0, MAX_ARCHIVE_ROWS).map((music, i) => trackToItem(music, lane, i, {
       badge: 'SAVED', listId: LIST_IDS.LOVE, listIndex: i,
     }))
   } catch { /* IPC unavailable */ }
-  applyColumn(lane, fillColumn(lane, items, {
-    name: 'NO SAVED ARCHIVE', subtitle: 'PRESS + SAVE ARCHIVE IN DETAIL', firstOnlyTitle: true,
-  }))
+  applyColumn(lane, items, {
+    name: 'NO SAVED ARCHIVE', subtitle: 'DISCOVER TRACKS TO SAVE',
+  })
 }
 
 async function loadPlaylistColumn() {
@@ -214,7 +201,7 @@ async function loadPlaylistColumn() {
       list = songListInfo.list
     }
   } catch { /* network/source unavailable: keep existing cache or fallback */ }
-  const items = list.slice(0, ARCHIVE_ROWS).map((info, slot): ArchiveItem => ({
+  const items = list.slice(0, MAX_ARCHIVE_ROWS).map((info, slot): ArchiveItem => ({
     key: `playlist-${info.id}-${slot}`,
     kind: 'playlist',
     index: cellIndex(lane, slot),
@@ -228,9 +215,9 @@ async function loadPlaylistColumn() {
     badge: 'PLAYLIST',
     playlist: { id: info.id, source: info.source || 'kw', name: info.name, img: info.img },
   }))
-  applyColumn(lane, fillColumn(lane, items, {
-    name: 'PLAYLIST CACHE EMPTY', subtitle: 'PRESS / TO OPEN ARCHIVE INDEX', firstOnlyTitle: true,
-  }))
+  applyColumn(lane, items, {
+    name: 'PLAYLIST CACHE EMPTY', subtitle: 'OPEN CURATED ARCHIVES',
+  })
 }
 
 async function loadBoardColumn() {
@@ -249,21 +236,21 @@ async function loadBoardColumn() {
         detailList = detail.list
       }
       const boardName = board.name || 'HOT BOARD'
-      detailList.slice(0, ARCHIVE_ROWS).forEach((music, slot) => {
+      detailList.slice(0, MAX_ARCHIVE_ROWS).forEach((music, slot) => {
         const item = trackToItem(music, lane, slot, { badge: 'BOARD', album: boardName })
         if (item) items.push(item)
       })
     }
   } catch { /* network/source unavailable */ }
   if (!items.filter(Boolean).length && boardDetail.list.length) {
-    boardDetail.list.slice(0, ARCHIVE_ROWS).forEach((music, slot) => {
+    boardDetail.list.slice(0, MAX_ARCHIVE_ROWS).forEach((music, slot) => {
       const item = trackToItem(music, lane, slot, { badge: 'BOARD', album: 'ACTIVE BOARD' })
       if (item) items.push(item)
     })
   }
-  applyColumn(lane, fillColumn(lane, items, {
-    name: 'BOARD CACHE EMPTY', subtitle: 'PRESS / TO OPEN ARCHIVE INDEX', firstOnlyTitle: true,
-  }))
+  applyColumn(lane, items, {
+    name: 'BOARD CACHE EMPTY', subtitle: 'OPEN ACTIVE BOARDS',
+  })
 }
 
 function loadSearchColumn() {
@@ -284,11 +271,11 @@ function loadSearchColumn() {
   if (!query || !tracks.length) {
     const title = query ? 'NO MATCH IN REGISTER' : 'AWAITING QUERY'
     const sub = query ? `NO ARCHIVE FOR “${query.slice(0, 18)}”` : 'PRESS / TO SEARCH ARCHIVE'
-    applyColumn(lane, Array.from({ length: ARCHIVE_ROWS }, (_, slot) => makeEmpty(lane, slot, slot === 0 ? title : 'SEARCH REGISTER', sub)))
+    applyColumn(lane, [], { name: title, subtitle: sub })
     return
   }
-  const items = tracks.slice(0, ARCHIVE_ROWS).map((music, slot) => trackToItem(music, lane, slot, { badge: 'QUERY', album: query ? `QUERY / ${query}` : 'SEARCH ARCHIVE' }))
-  applyColumn(lane, fillColumn(lane, items))
+  const items = tracks.slice(0, MAX_ARCHIVE_ROWS).map((music, slot) => trackToItem(music, lane, slot, { badge: 'QUERY', album: `QUERY / ${query}` }))
+  applyColumn(lane, items, { name: 'AWAITING QUERY', subtitle: 'PRESS / TO SEARCH ARCHIVE' })
 }
 
 let refreshing = false
@@ -387,6 +374,17 @@ export function archiveSourceLabel(item: ArchiveItem): string {
   return map[raw] ?? raw.toUpperCase()
 }
 
+export function archiveColumnDrawerPath(lane: number): string {
+  switch (lane) {
+    case 0: return `/list?id=${encodeURIComponent(LIST_IDS.DEFAULT)}`
+    case 1: return `/list?id=${encodeURIComponent(LIST_IDS.LOVE)}`
+    case 2: return '/songList/list'
+    case 3: return '/leaderboard'
+    case 4: return '/search'
+    default: return '/songList/list'
+  }
+}
+
 export function archiveItemDrawerPath(item: ArchiveItem): string | null {
   if (item.kind === 'playlist' && item.playlist) {
     const params = new URLSearchParams({
@@ -397,9 +395,22 @@ export function archiveItemDrawerPath(item: ArchiveItem): string | null {
     if (item.playlist.img) params.set('picUrl', item.playlist.img)
     return `/songList/detail?${params.toString()}`
   }
-  if (item.kind === 'empty' && item.lane === 4) return '/search'
-  if (item.kind === 'empty' && (item.lane === 2 || item.lane === 3)) return item.lane === 2 ? '/songList/list' : '/leaderboard'
+  if (item.kind === 'empty') {
+    if (item.lane === 4) return '/search'
+    if (item.lane === 3) return '/leaderboard'
+    return '/songList/list'
+  }
   return null
+}
+
+export function archiveItemActionLabel(item: ArchiveItem): string {
+  if (item.kind === 'track') return 'PLAY & INSPECT'
+  if (item.kind === 'playlist') return 'OPEN PLAYLIST'
+  if (item.lane === 1) return 'DISCOVER TRACKS / 去曲库添加收藏'
+  if (item.lane === 0) return 'BROWSE ARCHIVE / 去发现音乐'
+  if (item.lane === 4) return 'OPEN SEARCH / 打开搜索'
+  if (item.lane === 3) return 'OPEN BOARDS / 打开榜单'
+  return 'OPEN PLAYLISTS / 打开歌单'
 }
 
 export function archiveColumnLabel(lane: number) {
