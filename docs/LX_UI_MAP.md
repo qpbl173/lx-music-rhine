@@ -209,4 +209,4 @@ LX 的主题是「**内置/自定义主题配置 → 运行时 CSS 变量注入*
 | 依赖安装 | `npm install` 成功；`better-sqlite3` 原生模块构建成功；`electron` 43.8.13 二进制经 npmmirror 镜像手动安装成功 |
 | `npm run dev` | 4 个入口编译成功；Electron 主窗口「LX Music」创建并响应（`Responding=True`） |
 | 首次启动日志（非致命） | ① `SqliteError: unable to open database file (SQLITE_CANTOPEN)`：`db.ts` 首次 `fileMustExist:true` 打开失败后的**预期回退**，随即建库并打印 `db inited`，`LxDatas/lx.data.db` 已生成；② `Invalid header: Does not start with Cr24`：`electron-devtools-installer` 拉取 devtools 扩展失败（网络/镜像返回非 CRX），不影响运行 |
-| 一键脚本 | `D:\综合\启动LX开发预览.bat` |
+| 一键脚本 | `D:\综合\lx-music-rhine\启动LX开发预览.bat` |
