@@ -489,6 +489,7 @@ export class RhineUnifiedStage {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75))
     this.renderer.setSize(this.width, this.height, false)
     this.renderer.shadowMap.enabled = true
+    this.renderer.shadowMap.autoUpdate = false
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     const canvas = this.renderer.domElement
@@ -624,6 +625,7 @@ export class RhineUnifiedStage {
       this.updateLight()
       this.applyTheme(this.themeCurrent)
       this.sizeOverlayViewBox()
+      this.renderer.shadowMap.needsUpdate = true
       this.renderer.render(this.scene, this.camera)
       this.writeStats()
       this.options.onReady?.({ meshes: this.entries.length, cards: this.drawnCells.length || INITIAL_CAPACITY })
@@ -690,16 +692,16 @@ export class RhineUnifiedStage {
       })
 
       if (name === 'Frosted_Polymer') {
-        mat.transmission = 0.78
-        mat.thickness = 0.28
-        mat.ior = 1.46
-        mat.attenuationColor = new THREE.Color('#d4c7b4')
-        mat.attenuationDistance = 1.2
+        // Keep full physical transmission on the single hero cassette; use our
+        // vertical warm champagne gradient shader without a per-frame 248-card
+        // transmission render pass on the background array for silky 60+ FPS.
+        mat.transmission = 0
         mat.transparent = false
         mat.color.set('#fff7ed')
-        mat.roughness = 0.28
-        mat.clearcoat = 0.3
-        mat.clearcoatRoughness = 0.25
+        mat.roughness = 0.34
+        mat.clearcoat = 0.32
+        mat.clearcoatRoughness = 0.28
+        mat.envMapIntensity = 0.72
         mat.onBeforeCompile = (shader) => {
           shader.vertexShader = 'varying float vPanelHeight;\n' + shader.vertexShader
           shader.vertexShader = shader.vertexShader.replace(
@@ -709,7 +711,7 @@ export class RhineUnifiedStage {
           shader.fragmentShader = 'varying float vPanelHeight;\n' + shader.fragmentShader
           shader.fragmentShader = shader.fragmentShader.replace(
             '#include <color_fragment>',
-            '#include <color_fragment>\ndiffuseColor.rgb *= mix(vec3(0.40, 0.30, 0.20), vec3(1.0, 0.98, 0.94), smoothstep(0.1, 1.0, vPanelHeight));',
+            '#include <color_fragment>\ndiffuseColor.rgb *= mix(vec3(0.42, 0.31, 0.21), vec3(1.0, 0.98, 0.94), smoothstep(0.1, 1.0, vPanelHeight));',
           )
         }
         mat.customProgramCacheKey = () => 'rhine-array-frosted-gradient'
@@ -820,6 +822,7 @@ export class RhineUnifiedStage {
       this.returnHolding = this.lift.value > 1.05 || Math.abs(this.yaw.value) > ALIGNMENT_EPSILON
     }
     this.syncRunning()
+    this.renderer.shadowMap.needsUpdate = true
     this.writeStats()
   }
 
@@ -889,55 +892,22 @@ export class RhineUnifiedStage {
   }
 
   private spawnOutgoing(lane: number, row: number, lift: ScalarSpring) {
-    // Keep active outgoing clones bounded for smooth rapid clicking / fast dragging.
-    while (this.outgoing.length >= 6) {
+    // Lightweight shell-only clone: shares array geometries & opaque materials
+    // so rapid clicking/dragging never allocates 1024px CanvasTextures or extra
+    // transmission shaders on the main thread.
+    while (this.outgoing.length >= 4) {
       const oldest = this.outgoing.shift()
       if (oldest) this.disposeOutgoing(oldest)
     }
-    const group = this.hero.clone(true)
-    const disposableMaterials: THREE.Material[] = []
-    let labelTexture: THREE.CanvasTexture | null = null
-    let coverTexture: THREE.CanvasTexture | null = null
-
-    group.traverse((obj) => {
-      const mesh = obj as THREE.Mesh
-      if (!(mesh as unknown as { isMesh?: boolean }).isMesh) return
-      if (mesh.name === 'RhineHeroLabelPlane' && this.labelCanvas) {
-        const c = document.createElement('canvas')
-        c.width = this.labelCanvas.width
-        c.height = this.labelCanvas.height
-        c.getContext('2d')?.drawImage(this.labelCanvas, 0, 0)
-        labelTexture = new THREE.CanvasTexture(c)
-        labelTexture.colorSpace = THREE.SRGBColorSpace
-        const mat = new THREE.MeshBasicMaterial({
-          map: labelTexture,
-          transparent: true,
-          depthWrite: false,
-          toneMapped: false,
-        })
-        mesh.material = mat
-        disposableMaterials.push(mat)
-      } else if (mesh.name === 'RhineHeroCoverSubstrate' && this.heroCanvas) {
-        const c = document.createElement('canvas')
-        c.width = this.heroCanvas.width
-        c.height = this.heroCanvas.height
-        c.getContext('2d')?.drawImage(this.heroCanvas, 0, 0)
-        coverTexture = new THREE.CanvasTexture(c)
-        coverTexture.colorSpace = THREE.SRGBColorSpace
-        const mat = new THREE.MeshStandardMaterial({
-          map: coverTexture,
-          color: this.coverMaterial?.color.clone() ?? new THREE.Color('#ffffff'),
-          roughness: 0.9,
-          metalness: 0,
-          side: THREE.FrontSide,
-        })
-        mesh.material = mat
-        disposableMaterials.push(mat)
-      }
-    })
-
+    const group = new THREE.Group()
+    for (const inst of this.arrayMeshes) {
+      const mesh = new THREE.Mesh(inst.geometry, inst.material)
+      mesh.castShadow = inst.castShadow
+      mesh.receiveShadow = true
+      group.add(mesh)
+    }
     this.scene.add(group)
-    this.outgoing.push({ group, lane, row, lift, labelTexture, coverTexture, disposableMaterials })
+    this.outgoing.push({ group, lane, row, lift, labelTexture: null, coverTexture: null, disposableMaterials: [] })
   }
 
   private disposeOutgoing(card: OutgoingCard) {
@@ -1282,6 +1252,9 @@ export class RhineUnifiedStage {
     this.updateOverlay(frameForUi)
     this.emitAnchor()
 
+    if (this.totalFrames % 2 === 0 && (this.outgoing.length > 0 || this.pulses.length > 0 || this.holdingArchive || this.archiveMomentum !== null || this.mode === 'detail')) {
+      this.renderer.shadowMap.needsUpdate = true
+    }
     this.renderer.render(this.scene, this.camera)
 
     this.options.onFrame?.(frameForUi, this.mode === 'detail' ? this.controller.clarity : 1, this.detail.value)

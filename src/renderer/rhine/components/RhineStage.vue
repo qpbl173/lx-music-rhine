@@ -807,7 +807,7 @@ html[data-rhine='dark'] .rhine-stage__grain {
     border: 1px solid var(--rhine-line);
     color: var(--rhine-muted);
   }
-  :global(.rn-root) { letter-spacing: 0; font-weight: 700; }
+  .rn-root { letter-spacing: 0; font-weight: 700; }
 }
 .rhine-stage__glyph {
   font-style: normal;
@@ -899,7 +899,7 @@ html[data-rhine='dark'] .rhine-stage__callout::before {
   display: inline-flex;
   align-items: baseline;
   white-space: nowrap;
-  :global(.rn-root) { font-weight: 750; letter-spacing: 0; }
+  .rn-root { font-family: inherit; font-weight: 750; letter-spacing: 0; }
 }
 .rhine-stage__callout-title {
   display: flex;
@@ -1012,20 +1012,27 @@ html[data-rhine='dark'] .rhine-stage__callout::before {
 .rhine-stage__counter {
   display: flex;
   align-items: baseline;
-  gap: 7px;
-  margin-top: 7px;
+  gap: 8px;
+  margin-top: 8px;
   color: var(--rhine-ink);
   white-space: nowrap;
-  line-height: .9;
+  line-height: 1;
 }
 .rhine-stage__counter-main {
   display: inline-flex;
   align-items: baseline;
-  font-size: clamp(42px, 4.3vw, 62px);
+  font-family: var(--rhine-font);
+  font-size: clamp(42px, 4.3vw, 60px);
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0;
-  line-height: .82;
-  :global(.rn-root) { letter-spacing: 0; font-weight: 700; }
+  line-height: 1;
+  .rn-root {
+    font-family: inherit;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0;
+  }
 }
 .rhine-stage__counter-total {
   font-size: clamp(16px, 1.4vw, 22px);

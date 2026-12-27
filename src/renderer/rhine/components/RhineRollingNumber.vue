@@ -38,7 +38,7 @@ function rebuild() {
   controller = createRollingNumber(host.value, {
     value: props.value,
     duration: props.duration,
-    motionBlur: true,
+    motionBlur: false,
     animated: false,
     locales: 'en-US',
     format: { minimumIntegerDigits: props.digits, useGrouping: false },
@@ -128,13 +128,16 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 
   :global(.rn-root) {
+    font-family: inherit;
+    font-weight: inherit;
+    line-height: inherit;
     letter-spacing: 0;
     white-space: pre;
   }
   :global(.rn-slot) {
-    padding-inline: 0.16em;
-    margin-inline-start: -0.16em;
-    margin-inline-end: -0.01em;
+    padding-inline: 0.08em;
+    margin-inline-start: -0.08em;
+    margin-inline-end: 0;
   }
 }
 </style>
