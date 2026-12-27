@@ -1,5 +1,4 @@
 import { app, BrowserWindow, dialog, session } from 'electron'
-import path from 'node:path'
 import { createTaskBarButtons, getWindowSizeInfo } from './utils'
 import {
   loadRhineWindowBounds,
@@ -7,11 +6,15 @@ import {
   scheduleSaveRhineWindowBounds,
   syncRhineWindowPresetSize,
 } from './windowBounds'
+import {
+  resolveDistEntry,
+  setRhineMainReloader,
+  startRhineHotUpdateWatchdog,
+} from './rhineHotUpdate'
 import { getOSVersion, getPlatform, isLinux, isMac, isWin } from '@common/utils'
 import { getProxy, openDevTools as handleOpenDevTools } from '@main/utils'
 import { mainSend } from '@common/mainIpc'
 import { sendFocus, sendTaskbarButtonClick } from './rendererEvent'
-import { encodePath } from '@common/utils/electron'
 
 let browserWindow: Electron.BrowserWindow | null = null
 
@@ -46,6 +49,7 @@ const winEvent = () => {
 
   browserWindow.on('closed', () => {
     // global.lx.mainWindowClosed = true
+    setRhineMainReloader(null)
     browserWindow = null
   })
 
@@ -100,12 +104,20 @@ const winEvent = () => {
 }
 
 
+export const loadMainWindowEntry = () => {
+  if (!browserWindow) return
+  const { shouldUseDarkColors, theme } = global.lx.theme
+  const winURL = resolveDistEntry('index.html', __dirname)
+  void browserWindow.loadURL(winURL + `?os=${getPlatform()}&osver=${encodeURIComponent(getOSVersion())}&dt=${global.envParams.cmdParams.dt}&dark=${shouldUseDarkColors}&theme=${encodeURIComponent(JSON.stringify(theme))}`)
+  startRhineHotUpdateWatchdog(browserWindow.webContents)
+}
+
 export const createWindow = () => {
   closeWindow()
   const windowSizeInfo = getWindowSizeInfo(global.lx.appSetting['common.windowSizeId'])
   const savedBounds = loadRhineWindowBounds()
 
-  const { shouldUseDarkColors, theme } = global.lx.theme
+  const { theme } = global.lx.theme
   const ses = session.fromPartition('persist:win-main')
   const proxy = getProxy()
   setSesProxy(ses, proxy?.host, proxy?.port)
@@ -155,8 +167,8 @@ export const createWindow = () => {
     })
   }
 
-  const winURL = process.env.NODE_ENV !== 'production' ? 'http://localhost:9080' : `file://${path.join(encodePath(__dirname), 'index.html')}`
-  void browserWindow.loadURL(winURL + `?os=${getPlatform()}&osver=${encodeURIComponent(getOSVersion())}&dt=${global.envParams.cmdParams.dt}&dark=${shouldUseDarkColors}&theme=${encodeURIComponent(JSON.stringify(theme))}`)
+  setRhineMainReloader(loadMainWindowEntry)
+  loadMainWindowEntry()
 
   winEvent()
 

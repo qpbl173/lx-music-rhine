@@ -4,8 +4,8 @@
 
 - 主仓库：`lx-music-desktop`（上游 `lyswhut/lx-music-desktop`，基线 `v2.12.7`）
 - 只读参考库：`RhineLabUI`（`LBEILC/RhineLabUI`，**严禁修改其中任何文件**，只读其规范、源码与资产）
-- 当前阶段：**Phase 5 收官完成（RHINE 终端设置分区 + 四档画质热切 + 独立玻璃交互音效 + 精简 HUD 启动条 / 完整开场重播）**。
-- 历史阶段：Phase 0 + Phase 1（建库、立规、架构测绘，commit `7a907da`）；Phase 2（2D 设计底座 + 主壳层，commit `6a7f0ac`）；Phase 3A（3D 底座 + 播放详情页高保真复刻 + 亮色默认，commit `ead6a51`）；Phase 3B（唯一持久 3D 主舞台 + 1→2 级无缝镜头转场 + ARCHIVE INDEX 抽屉，commit `b82214f`）；Phase 4 / 4B / 4C（去双环纯专辑玻璃壳 + 动态抽屉数 + 悬停签 + 全局窗口控制 + 4×MSAA 锐化）；Phase 5A（清理弃用模型 + 3D 微播控 + 详情页音量/队列/双语歌词 + 第 2 列自建歌单切换，commit `106deb2`）。
+- 当前阶段：**Phase 6 收官完成（Windows x64 免安装绿色 EXE ZIP + 双通道轻量热更新系统）**。
+- 历史阶段：Phase 0 + Phase 1（建库、立规、架构测绘，commit `7a907da`）；Phase 2（2D 设计底座 + 主壳层，commit `6a7f0ac`）；Phase 3A（3D 底座 + 播放详情页高保真复刻 + 亮色默认，commit `ead6a51`）；Phase 3B（唯一持久 3D 主舞台 + 1→2 级无缝镜头转场 + ARCHIVE INDEX 抽屉，commit `b82214f`）；Phase 4 / 4B / 4C（去双环纯专辑玻璃壳 + 动态抽屉数 + 悬停签 + 全局窗口控制 + 4×MSAA 锐化）；Phase 5A（清理弃用模型 + 3D 微播控 + 详情页音量/队列/双语歌词 + 第 2 列自建歌单切换，commit `106deb2`）；Phase 5B / 5C / 5D（RHINE 终端设置分区 + 四档画质热切 + 独立玻璃交互音效 + 精简 HUD 启动条 / 完整开场重播 + 防闪白窗口缩放 + 窗口尺寸记忆，commit `d13536c` / `7cd3e23` / `afdc73b`）；Phase 6（绿色 EXE ZIP 封装 + 私有 IPC 热更新引擎 + 12 秒看门狗自动回滚 + 双通道热更 UI + 一键打包脚本）。
 
 ---
 
@@ -82,5 +82,6 @@
 | --- | --- | --- | --- | --- | --- |
 | E-001 | 2026-12-27 | 红线 1（核心业务零侵入：`src/main/`） | `src/main/modules/winMain/main.ts` | 主窗口 `webPreferences.webgl: false` → `true`（1 行），用于播放详情页 3D 透明封套 | 用户 Phase 1 验收拍板 **B1** 书面批准、Phase 3A 指令要求立即落地；**已落地（2026-12-27，Phase 3A）**，严格限定该 1 行 |
 | E-002 | 2026-12-27 | 红线 1（核心业务零侵入：`src/main/`） | `src/main/modules/winMain/main.ts`、`src/main/modules/winMain/windowBounds.ts` | 主窗口 `resizable: true, maximizable: true, minWidth: 828, minHeight: 540`；`maximize()` 支持切换最大化/还原；移除退出全屏强制 `setResizable(false)`；并通过独立 `userData/rhine-window-bounds.json` 持久化主窗口尺寸、位置与最大化状态（不触碰 `config_v2.json` 与 `defaultSetting.ts`） | 用户 Phase 4 与 Phase 5D 专项指令书面批准；**已落地**，仅限窗口缩放、最大化与位置记忆逻辑 |
+| E-003 | 2026-12-27 | 红线 1（核心业务零侵入：`src/main/` 与构建配置） | `src/main/modules/winMain/rhineHotUpdate.ts`（新增）、`src/main/modules/winMain/main.ts`、`src/main/modules/winMain/index.ts`、`src/main/modules/winLyric/main.ts`、`src/main/modules/winMain/autoUpdate.ts`、`build-config/build-pack.js`、`package.json`、`build-config/pack-rhine-patch.js`（新增）、`src/renderer/rhine/components/SettingRhine.vue`、`src/renderer/App.vue`（心跳接入） | Phase 6 免安装绿色 EXE ZIP 与双通道热更新系统：新增热更新引擎与独立私有 IPC `rhine:hotUpdate:*`（不改 `src/common/ipcNames.ts` 与既有 IPC 通道）；`winMain`/`winLyric` 接入热更入口解析与启动失败自动回滚看门狗；Rhine 绿色版阻断上游 `electron-updater` 自动更新；新增 `rhine_zip` 打包目标与 `pack:rhine:patch`；设置页接入「05 / 热更新管理」；`App.vue` 挂载成功后上报 `rhine:hotUpdate:markHealthy` 心跳；热更目录隔离在 `userData/rhine-hot-update/`（不触碰 `config_v2.json` 结构，关闭 Rhine 仍 100% 还原原版） | 用户 Phase 6 专项施工指令书面批准；**已落地（2026-12-27，Phase 6）**，严格限定上述范围，禁止改动 `src/common/`、歌单与音频播放核心、自定义源沙箱。已通过 ESLint 0 报错 + 绿色 ZIP 解压实跑（`better-sqlite3` / GLB / MiSans 字体 / 控制台 0 报错 0 个 404）+ 远程热更 / 本地补丁导入 / 立即热重载 / 恢复内置 / 12 秒看门狗自动回滚实测；产物与验收截图见 `D:\综合\lx-music-rhine\release\`、`verification-shots\phase6-shots\` |
 
 _除上表外暂无其他例外。_

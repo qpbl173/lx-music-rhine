@@ -3,10 +3,12 @@ import initRendererEvent, { handleKeyDown, hotKeyConfigUpdate } from './renderer
 import { APP_EVENT_NAMES } from '@common/constants'
 import { createWindow, minimize, setProgressBar, setProxy, setThumbarButtons, toggleHide, toggleMinimize } from './main'
 import initUpdate from './autoUpdate'
+import { registerRhineHotUpdate } from './rhineHotUpdate'
 import { HOTKEY_COMMON } from '@common/hotKey'
 import { quitApp } from '@main/app'
 
 export default () => {
+  registerRhineHotUpdate()
   initRendererEvent()
   initUpdate()
 

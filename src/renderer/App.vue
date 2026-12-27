@@ -38,6 +38,16 @@ useApp()
 onMounted(() => {
   document.getElementById('root').style.display = 'block'
 
+  // 热更新看门狗健康心跳：App 成功挂载后上报一次，锁定当前热更版本
+  try {
+    const ipcRenderer = window.require?.('electron')?.ipcRenderer
+    void ipcRenderer?.invoke('rhine:hotUpdate:markHealthy').catch((err) => {
+      console.warn('[Rhine] markHealthy failed:', err)
+    })
+  } catch (err) {
+    console.warn('[Rhine] markHealthy failed:', err)
+  }
+
   // const styles = getComputedStyle(document.documentElement)
   // window.lxData.bubbleCursor = new BubbleCursor({
   //   fillStyle: styles.getPropertyValue('--color-primary-alpha-900'),

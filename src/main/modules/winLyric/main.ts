@@ -1,9 +1,8 @@
-import path from 'node:path'
 import { app, BrowserWindow } from 'electron'
 import { debounce, getPlatform, isLinux, isWin } from '@common/utils'
 import { initWindowSize, minHeight, minWidth } from './utils'
 import { mainSend } from '@common/mainIpc'
-import { encodePath } from '@common/utils/electron'
+import { resolveDistEntry, setRhineLyricReloader } from '../winMain/rhineHotUpdate'
 
 // require('./event')
 // require('./rendererEvent')
@@ -51,6 +50,7 @@ const winEvent = () => {
   // })
 
   browserWindow.on('closed', () => {
+    setRhineLyricReloader(null)
     browserWindow = null
   })
 
@@ -109,6 +109,13 @@ const winEvent = () => {
   }
 }
 
+export const loadLyricWindowEntry = () => {
+  if (!browserWindow) return
+  const { shouldUseDarkColors, theme } = global.lx.theme
+  const winURL = resolveDistEntry('lyric.html', __dirname)
+  void browserWindow.loadURL(winURL + `?os=${getPlatform()}&dark=${shouldUseDarkColors}&theme=${encodeURIComponent(JSON.stringify(theme))}`)
+}
+
 export const createWindow = () => {
   closeWindow()
   if (!global.envParams.workAreaSize) return
@@ -127,8 +134,6 @@ export const createWindow = () => {
     'desktopLyric.width': winSize.width,
     'desktopLyric.height': winSize.height,
   })
-
-  const { shouldUseDarkColors, theme } = global.lx.theme
 
   /**
    * Initial window options
@@ -166,8 +171,8 @@ export const createWindow = () => {
     },
   })
 
-  const winURL = process.env.NODE_ENV !== 'production' ? 'http://localhost:9081/lyric.html' : `file://${path.join(encodePath(__dirname), 'lyric.html')}`
-  void browserWindow.loadURL(winURL + `?os=${getPlatform()}&dark=${shouldUseDarkColors}&theme=${encodeURIComponent(JSON.stringify(theme))}`)
+  setRhineLyricReloader(loadLyricWindowEntry)
+  loadLyricWindowEntry()
 
   winEvent()
   // browserWindow.webContents.openDevTools()

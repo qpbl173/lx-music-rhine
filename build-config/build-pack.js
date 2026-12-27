@@ -1,8 +1,45 @@
 /* eslint-disable no-template-curly-in-string */
 
 const builder = require('electron-builder')
+const fs = require('fs')
+const path = require('path')
+const { execSync } = require('child_process')
 const beforePack = require('./build-before-pack')
 const afterPack = require('./build-after-pack')
+
+const sqliteBindingGyp = path.join(__dirname, '../node_modules/better-sqlite3/binding.gyp')
+const sqliteBindingGypBak = path.join(__dirname, '../node_modules/better-sqlite3/binding.gyp.bak')
+
+// 幂等处理 better-sqlite3 的 binding.gyp 改名：避免上次打包中断残留 .bak 或重复改名报错
+const normalizeSqliteBindingBeforePack = () => {
+  if (!fs.existsSync(sqliteBindingGyp)) return
+  if (fs.existsSync(sqliteBindingGypBak)) {
+    try {
+      fs.rmSync(sqliteBindingGypBak, { force: true })
+    } catch {}
+  }
+}
+const restoreSqliteBindingAfterPack = () => {
+  if (fs.existsSync(sqliteBindingGyp)) return
+  if (!fs.existsSync(sqliteBindingGypBak)) return
+  try {
+    fs.renameSync(sqliteBindingGypBak, sqliteBindingGyp)
+  } catch (error) {
+    console.warn('[build-pack] restore better-sqlite3 binding.gyp failed:', error)
+  }
+}
+const safeBeforePack = async(context) => {
+  normalizeSqliteBindingBeforePack()
+  await beforePack(context)
+}
+const safeAfterPack = async(context) => {
+  try {
+    await afterPack(context)
+  } catch (error) {
+    console.warn('[build-pack] afterPack hook warning:', error)
+  }
+  restoreSqliteBindingAfterPack()
+}
 
 /**
 * @type {import('electron-builder').Configuration}
@@ -11,8 +48,8 @@ const afterPack = require('./build-after-pack')
 const options = {
   appId: 'cn.toside.music.desktop',
   productName: 'lx-music-desktop',
-  beforePack,
-  afterPack,
+  beforePack: safeBeforePack,
+  afterPack: safeAfterPack,
   protocols: {
     name: 'lx-music-protocol',
     schemes: [
@@ -208,6 +245,43 @@ const createTarget = {
           buildOptions: { win: ['portable'] },
           options: winOptions,
         }
+      case 'rhine_zip': {
+        const rhineOptions = {
+          ...winOptions,
+          // 直接复用本机已安装的 Electron 43.8.13 解包目录，避免打包阶段再次从 GitHub 下载
+          electronDist: path.join(__dirname, '../node_modules/electron/dist'),
+          executableName: 'LX-Music-Rhine',
+          artifactName: `LX-Music-Rhine-v\${version}-win-${arch}-portable.\${ext}`,
+          files: [
+            '!node_modules/**/*',
+            '!dist/**/*.map',
+            '!**/*.bat',
+            'node_modules/font-list',
+            'node_modules/better-sqlite3/lib',
+            'node_modules/better-sqlite3/package.json',
+            'node_modules/better-sqlite3/build/Release/better_sqlite3.node',
+            'node_modules/electron-font-manager/index.js',
+            'node_modules/electron-font-manager/package.json',
+            'node_modules/electron-font-manager/build/Release/font_manager.node',
+            'node_modules/node-gyp-build',
+            'node_modules/bufferutil',
+            'node_modules/utf-8-validate',
+            'dist/**/*',
+            '!dist/**/*.map',
+            '!**/*.bat',
+          ],
+          // Rhine 绿色版移除上游 lyswhut/lx-music-desktop 的 publish 源
+          publish: [],
+          win: {
+            ...winOptions.win,
+            target: ['zip'],
+          },
+        }
+        return {
+          buildOptions: { win: ['zip'] },
+          options: rhineOptions,
+        }
+      }
       default: throw new Error('Unknown package type: ' + packageType)
     }
   },
@@ -265,6 +339,44 @@ const createTarget = {
   },
 }
 
+const writeRhineBuildInfo = () => {
+  let commit = ''
+  let dirty = false
+  try {
+    commit = execSync('git rev-parse --short HEAD', { cwd: path.join(__dirname, '..'), encoding: 'utf8' }).trim()
+    dirty = execSync('git status --porcelain', { cwd: path.join(__dirname, '..'), encoding: 'utf8' }).trim().length > 0
+  } catch {}
+  const pkg = require('../package.json')
+  const info = {
+    version: pkg.version,
+    commit: commit ? `${commit}${dirty ? '-dirty' : ''}` : '',
+    builtAt: new Date().toISOString(),
+  }
+  fs.writeFileSync(path.join(__dirname, '../dist/rhine-build-info.json'), JSON.stringify(info, null, 2) + '\n', 'utf8')
+  return info
+}
+
+const copyRhineZipToRelease = () => {
+  const pkg = require('../package.json')
+  const expectedName = `LX-Music-Rhine-v${pkg.version}-win-x64-portable.zip`
+  const buildDir = path.join(__dirname, '../build')
+  let sourcePath = path.join(buildDir, expectedName)
+  if (!fs.existsSync(sourcePath)) {
+    const candidates = fs.existsSync(buildDir)
+      ? fs.readdirSync(buildDir).filter(name => name.toLowerCase().endsWith('.zip'))
+      : []
+    if (candidates.length !== 1) {
+      throw new Error(`[rhine_zip] 未找到唯一的 ZIP 构建产物（目录 ${buildDir}，候选：${candidates.join(', ') || '无'}）`)
+    }
+    sourcePath = path.join(buildDir, candidates[0])
+  }
+  const releaseDir = path.join(__dirname, '../../release')
+  fs.mkdirSync(releaseDir, { recursive: true })
+  const destPath = path.join(releaseDir, path.basename(sourcePath))
+  fs.copyFileSync(sourcePath, destPath)
+  console.log(`[rhine_zip] release artifact: ${destPath} (${fs.statSync(destPath).size} bytes)`)
+}
+
 /**
  *
  * @param {'win' | 'mac' | 'linux' | 'dir'} target 构建目标平台
@@ -280,17 +392,20 @@ const build = async(target, arch, packageType, publishType) => {
     })
     return
   }
+  const isRhineZip = target == 'win' && packageType == 'rhine_zip'
+  if (isRhineZip) writeRhineBuildInfo()
   const targetInfo = createTarget[target](arch, packageType)
   // Promise is returned
   await builder.build({
     ...targetInfo.buildOptions,
-    publish: publishType ?? 'never',
+    publish: isRhineZip ? 'never' : (publishType ?? 'never'),
     x64: arch == 'x64' || arch == 'x86_64',
     ia32: arch == 'x86' || arch == 'x86_64',
     arm64: arch == 'arm64',
     armv7l: arch == 'armv7l',
     config: { ...options, ...targetInfo.options },
   })
+  if (isRhineZip) copyRhineZipToRelease()
   // .then((result) => {
   //   console.log(JSON.stringify(result))
   // })

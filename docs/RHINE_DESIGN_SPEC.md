@@ -328,3 +328,28 @@ html[data-rhine='dark'] {
 - 降级与回归：`webglcontextlost` 事件 → `stageState=fallback2d`、`.rhine-stage__fallback` 2D 档案网格出现、`canvas` 数量 0，点「重新载入 3D 舞台 ↗」后恢复 `running`；纯 2D 模式卸载舞台、`canvas=0`、壳层 `opacity=1`、可一键返回；固定 2D 模式同上；关闭 Rhine 皮肤后 `html` 无 `data-rhine*` 属性、`.rhine-stage/.rhine-drawer/.rhine-detail/.rhine-viewer` 全部卸载、`canvas=0`、`#left/#right` 可见，重新启用后恢复 3D 阵列。
 - 三档视口（CDP viewport 1385×896 / 1114×718 / 828×540）：overview 与 detail HUD/文档无重叠、无横向溢出，828 档 `NO.XXX` 槽宽 58px 仍无裁切；详情解密完成 `phase=clear, clarity=1`、`.document-redaction-window` 数量 0、`• SESSION AUTHORIZED` 仅 1 份。
 - 控制台：各测试场景 `console.error` 与未捕获异常均为 0（仅 LX 在线音源不可用的业务提示日志，非脚本错误）。
+---
+
+## 12. Phase 6 实装记录（免安装绿色 EXE ZIP + 双通道轻量热更新系统，2026-12-27）
+
+### 12.1 主进程热更新引擎（`src/main/modules/winMain/rhineHotUpdate.ts`）
+- 数据隔离：`path.join(app.getPath('userData'), 'rhine-hot-update')`，内含 `active/`（生效前端产物）、`staging/`（下载解压校验临时区）与 `state.json`（`activeVersion / activeSha256 / activeAt / manifestUrl / pendingVerify / lastError / builtinVersion`）；兼容 `%APPDATA%` 与 `portable/` 便携模式，不触碰 `config_v2.json`。
+- 入口解析 `resolveDistEntry(fileName, builtinDir)`：开发态保持 `http://localhost:9080` 与内置歌词入口；生产态优先返回 `active/<fileName>` 的 `pathToFileURL`（中文路径安全编码，`glb.ts` 以 `fs.promises.readFile` 读取 `active/rhine-assets/*.glb`），否则回退 `builtinDir/<fileName>`（`app.asar/dist/`）。
+- 防变砖看门狗：应用新热更后置 `pendingVerify=true`；`winMain/main.ts` 的 `loadMainWindowEntry()` 注册一次性 `did-fail-load`（忽略非主 frame 与 `ERR_ABORTED`）/ `render-process-gone` 与 12 秒超时看门狗；渲染层 `App.vue` 挂载后调用 `rhine:hotUpdate:markHealthy` 锁定稳定态；任一步失败即停用并清空 `active/`、记录 `lastError`、自动重载内置 `app.asar/dist/index.html`（桌面歌词窗口经独立 reloader 同步恢复）。
+- 私有 IPC（仅 `rhineHotUpdate.ts` 内 `ipcMain.handle`，未改 `ipcNames.ts` 与任何既有通道）：`rhine:hotUpdate:getStatus / setManifestUrl / checkRemote / applyRemote / importLocal / reloadWindow / rollbackBuiltin / markHealthy`；下载进度事件 `rhine:hotUpdate:progress`（`{ percent, transferred, total }`）。
+- 远程/本地双通道：`net.fetch` 拉取 `rhine-manifest.json` 并校验 `minShellVersion`；下载补丁流式汇总 SHA-256 与字节数严格比对清单；纯 Node ZIP 解压支持 store/deflate、CRC32、Zip Slip 路径穿越校验、条目/体积上限（20000 / 512 MiB），强制校验 `index.html` 与 `renderer.js`；`staging -> active` 原子切换；本地导入支持 `.zip` 文件选择框、同目录或包内 `rhine-patch-meta.json`，缺省以 `local-<sha前8位>` 命名；`reloadWindow` 保留原 URL 查询参数（`os/osver/dt/dark/theme`）热重载主窗口与已打开的桌面歌词窗口。
+- 上游阻断：`autoUpdate.ts` 在 `app.isPackaged` 且无自定义 `app-update.yml`（缺失或指向 `lyswhut/lx-music-desktop`）时静默跳过 `electron-updater`，Rhine 绿色版不会再被上游更新覆盖。
+
+### 12.2 打包脚本与日常发版
+- `build-config/build-pack.js` 新增 `rhine_zip`：`win: ['zip']`（x64）、`executableName: 'LX-Music-Rhine'`、产物名 `LX-Music-Rhine-v${version}-win-x64-portable.zip`、`publish: []` 移除上游发布源、排除 `dist/**/*.map` 与 `**/*.bat`、写入 `dist/rhine-build-info.json`、复用本机 `node_modules/electron/dist`（Electron 43.8.13）避免在线下载卡顿、幂等处理 `better-sqlite3/binding.gyp(.bak)`、产物复制到 `D:\综合\lx-music-rhine\release\`。
+- `build-config/pack-rhine-patch.js`：仅打包 `dist/` 运行必需前端文件（排除 `main.js`、`dbService.worker.js`、`user-api-preload.js`、`src_main_utils_*`、`userApi/`、`.map`、`.rhine-build-rev`），保留全部 `rhine-fonts/*.woff2`（376 个）与 `rhine-assets/archive-cassette-*.glb`，在包内写 `rhine-patch-meta.json`，并生成 `rhine-manifest.json` 与同目录 `rhine-patch-meta.json`（SHA-256、size、version）。
+- `package.json`：`npm run pack:rhine:zip`（四入口生产构建 + 绿色 ZIP 到 `release/`）；`npm run pack:rhine:patch`（四入口生产构建 + 补丁 ZIP / manifest 到 `release/`）。日常发版只需按需执行这两条命令之一/两者，再将 `release/` 中 `rhine-hot-patch-*.zip` 与 `rhine-manifest.json` 上传到发布页即可。
+
+### 12.3 设置页接入（`SettingRhine.vue` 05 / 热更新管理）
+- 底部新增「05 / 热更新管理（免重装升级前端）」：运行状态徽标（`内置出厂版` / `热更已激活 · vX.Y.Z`）、内置版本号与 Commit、`pendingVerify` / `lastError` 提示、远程 `rhine-manifest.json` 地址输入与保存、`检查远程热更新`（展示版本/说明/体积/发布时间，不兼容壳版本时提示整包升级）、`下载并应用热更新`（实时进度条）、`导入本地补丁包 (.zip)`、`立即热重载生效`（待生效高亮）、`恢复内置出厂版` 与热更目录展示。
+
+### 12.4 Phase 6 验收记录（2026-12-27，独立解压 EXE 真机）
+- 产物：`D:\综合\lx-music-rhine\release\LX-Music-Rhine-v2.12.7-win-x64-portable.zip`（170,392,327 bytes，ZIP 根目录直接为 `LX-Music-Rhine.exe`，无任何 `.bat`）；`rhine-hot-patch-v2.12.7-afdc73b.zip`（22,057,775 bytes，SHA-256 `c3f7349cc586035311ebc817f090de65fc85d852472bd145ef06e448bc84b7eb`）；`rhine-manifest.json`；`rhine-patch-meta.json`。
+- 独立解压 `release\_verify_unpacked\LX-Music-Rhine.exe` 直接启动：窗口正常、3D 9×32 阵列渲染、`better-sqlite3` 与原生模块无 ABI 报错（主进程日志确认跳过上游自动更新）、`archive-cassette-13c166c7.glb`（3,565,116 bytes）与 376 个 MiSans woff2 完整、重载后 `console.error` / 未捕获异常 / HTTP >=400 / loadingFailed 均为 0；字体 `document.fonts` 实际加载 33 个字重分片。
+- 端到端热更闭环：本地临时 HTTP 服务提供调整后的 `rhine-manifest.json` 与补丁 ZIP → 设置页保存地址 → 检查到 `2.12.7-rhine.afdc73b` → 下载并应用（135 次进度事件，SHA-256 校验通过，`active/` 含 376 woff2 + GLB + `index.html`/`renderer.js`，无 `.map`/`main.js`）→ 点击「立即热重载生效」加载 `userData/rhine-hot-update/active/index.html`（保留原查询参数），`pendingVerify` 自动置 `false`；本地补丁 ZIP 导入（读取 sidecar `rhine-patch-meta.json`）与立即热重载同样通过；「恢复内置出厂版」回到 `app.asar/dist/index.html` 并清空 `active/` 与状态；故意导入仅含 `BROKEN HOT PATCH` 且不发 `markHealthy` 的坏补丁 → 12 秒后看门狗自动清空 `active/`、记录 `lastError: 热更新加载失败，已自动回滚内置版本：12 秒内未收到渲染层健康心跳` 并自动重载内置版，无白屏。
+- 验收截图目录：`D:\综合\lx-music-rhine\verification-shots\phase6-shots\`（`phase6-exe-main-builtin.png`、`phase6-remote-update-found.png`、`phase6-remote-update-pending.png`、`phase6-hot-active-setting.png`、`phase6-watchdog-auto-rollback.png`）。

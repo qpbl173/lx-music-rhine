@@ -1,4 +1,7 @@
+import { app } from 'electron'
 import { autoUpdater } from 'electron-updater'
+import fs from 'node:fs'
+import path from 'node:path'
 import { log, isWin } from '@common/utils'
 import { mainOn } from '@common/mainIpc'
 import { isExistWindow, sendEvent } from './index'
@@ -6,6 +9,21 @@ import { WIN_MAIN_RENDERER_EVENT_NAME } from '@common/ipcNames'
 
 autoUpdater.logger = log
 autoUpdater.autoDownload = false
+
+const hasCustomAppUpdateConfig = () => {
+  try {
+    const configPath = path.join(process.resourcesPath, 'app-update.yml')
+    if (!fs.existsSync(configPath)) return false
+    const content = fs.readFileSync(configPath, 'utf8')
+    if (/owner:\s*['"]?lyswhut\b/i.test(content)) return false
+    if (/repo:\s*['"]?lx-music-desktop\b/i.test(content)) return false
+    return true
+  } catch {
+    return false
+  }
+}
+
+const isUpstreamAutoUpdateBlocked = () => app.isPackaged && !hasCustomAppUpdateConfig()
 // autoUpdater.forceDevUpdateConfig = true
 // autoUpdater.autoDownload = false
 
@@ -77,6 +95,10 @@ const handleSendEvent = (action: WaitEvent) => {
 }
 
 export default () => {
+  if (isUpstreamAutoUpdateBlocked()) {
+    log.info('Rhine 绿色版：未配置自定义 app-update.yml，已静默跳过上游自动更新')
+    return
+  }
   autoUpdater.on('checking-for-update', () => {
     sendStatusToWindow('Checking for update...')
   })
