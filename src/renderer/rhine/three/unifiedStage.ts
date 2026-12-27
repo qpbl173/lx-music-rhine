@@ -14,53 +14,66 @@ import { drawArchiveLabel, drawCoverSubstrate, loadCover, type ArchiveTrackInfo 
 import { emitStageAnchor, type DetailOverlayRefs } from '../stageBridge'
 
 // -----------------------------------------------------------------------------
-// Phase 3B — persistent unified stage.
+// Phase 3B — persistent unified stage (aligned 1:1 with RhineLabUI).
 //
 // One WebGL context, one scene, one camera drives both:
-//   • overview — 5 × 8 looping archive array in long-lens perspective
+//   • overview — 9 × 32 (288+ slot) looping archive array mapped over 5 × 8
+//                real LX Music data in long-lens perspective (yaw 59°, elev 19°,
+//                dist 140, span 7.33, near 5 / far 300)
 //   • detail   — the selected box lifts 0.4 → 4.05 world units and the same
-//                camera pushes in while the rest of the array sinks away.
+//                camera pushes in (140 → 72, span 7.33 → 5.9) while the rest
+//                of the array sinks away.
 //
-// Motion constants (settling wave, baseline selection wave, idle 8s + 13s
-// breathing, column bell, 4.2 lift damping, 7 rad/s alignment) are ported from
-// RhineLabUI `motion.ts` / `scene.ts` (MIT, LBEILC).
+// Motion constants, optics shaders, fog, floor and visibility culling are
+// ported from RhineLabUI `scene.ts`, `archive-loop.ts`, `archive-visibility.ts`,
+// `archive-draw-coverage.ts` and `theme-material.ts` (MIT, LBEILC).
 // -----------------------------------------------------------------------------
 
-const LANES = 5
-const ROWS = 8
+const CONTENT_LANES = 5
+const CONTENT_ROWS = 8
+const LOOP_COLUMNS = 9
+const LOOP_ROWS = 32
+const INITIAL_CAPACITY = LOOP_COLUMNS * LOOP_ROWS
 const COLUMN_SPACING = 5.2
 const ROW_SPACING = 0.62
+const FLOOR_Y = -4.63
 const REVEAL_LIFT = 0.4
 const INSPECTION_LIFT = 4.05
-const OVERVIEW_DISTANCE = 71
-const OVERVIEW_FOV = 12
-const DETAIL_FOV = 24
-const OVERVIEW_DIR = new THREE.Vector3(-0.81, 0.326, 0.487).normalize()
+const OVERVIEW_YAW = THREE.MathUtils.degToRad(59)
+const OVERVIEW_ELEVATION = THREE.MathUtils.degToRad(19)
+const OVERVIEW_DISTANCE = 140
+const DETAIL_DISTANCE = 72
+const OVERVIEW_SPAN = 7.33
+const DETAIL_SPAN = 5.9
+const OVERVIEW_DIR = new THREE.Vector3(
+  -Math.sin(OVERVIEW_YAW) * Math.cos(OVERVIEW_ELEVATION),
+  Math.sin(OVERVIEW_ELEVATION),
+  Math.cos(OVERVIEW_YAW) * Math.cos(OVERVIEW_ELEVATION),
+).normalize()
 const DETAIL_DIR = new THREE.Vector3(-0.277, 0.238, 0.931).normalize()
+const OVERVIEW_FOV_INIT = THREE.MathUtils.radToDeg(2 * Math.atan(OVERVIEW_SPAN / (2 * OVERVIEW_DISTANCE)))
 const FOCUS_RATE = 4.2
 const RAIL_RATE = 5.8
 const DETAIL_LERP_RATE = 5
 const ALIGNMENT_EPSILON = 0.008
 const LABEL_Z = 0.255
 
-interface ArraySurfaceDef {
-  name: string
-  light: string
-  dark: string
-  roughness: number
-  metalness: number
-  shadow: boolean
-}
+/** Structural shell surfaces retained in the tightly packed looping array. */
+const ARRAY_SHELL_SURFACES = new Set([
+  'Frosted_Polymer',
+  'Ivory_Edges',
+  'Titanium_Fasteners',
+  'Index_Inlay',
+  'Optical_Diffuser',
+])
 
-const ARRAY_SURFACES: ArraySurfaceDef[] = [
-  { name: 'Frosted_Polymer', light: '#e3dcd2', dark: '#4d595e', roughness: 0.58, metalness: 0.04, shadow: true },
-  { name: 'Ivory_Edges', light: '#d2c8bb', dark: '#3e4a4f', roughness: 0.42, metalness: 0.1, shadow: true },
-  { name: 'Optical_Diffuser', light: '#bfb3a4', dark: '#1d282d', roughness: 0.5, metalness: 0.22, shadow: false },
-  { name: 'Titanium_Fasteners', light: '#b7a999', dark: '#aeb7b9', roughness: 0.36, metalness: 0.55, shadow: false },
-  { name: 'Index_Inlay', light: '#cbb592', dark: '#c6a36b', roughness: 0.4, metalness: 0.45, shadow: false },
-  { name: 'Printed_Label', light: '#f3eee5', dark: '#303a3e', roughness: 0.88, metalness: 0, shadow: false },
-  { name: 'Optical_Film', light: '#d6ccbf', dark: '#4c585d', roughness: 0.3, metalness: 0.18, shadow: false },
-]
+const DARK_ARRAY_SURFACES: Record<string, string> = {
+  Frosted_Polymer: '#626b70',
+  Ivory_Edges: '#687277',
+  Optical_Diffuser: '#192226',
+  Titanium_Fasteners: '#b1b9bb',
+  Index_Inlay: '#c6a36b',
+}
 
 interface MeshEntry {
   mesh: THREE.Mesh
@@ -71,9 +84,14 @@ interface MeshEntry {
 }
 
 interface ArrayMaterialEntry {
-  mat: THREE.MeshStandardMaterial
-  light: THREE.Color
-  dark: THREE.Color
+  mat: THREE.MeshPhysicalMaterial
+  themeAmount: { value: number }
+  name: string
+}
+
+interface ArchiveCell {
+  lane: number
+  row: number
 }
 
 interface SelectionPulse {
@@ -90,9 +108,145 @@ const smooth = (t: number) => {
   return x * x * x * (10 + x * (-15 + x * 6))
 }
 const bell = (x: number, width: number) => Math.exp(-0.5 * (x / width) ** 2)
-const nearestOccurrence = (index: number, center: number, period: number) => index + Math.round((center - index) / period) * period
+const nearestOccurrence = (index: number, center: number, period: number) =>
+  index + Math.floor((center - index + period / 2) / period) * period
 const wrapIndex = (value: number, period: number) => ((value % period) + period) % period
 const reducedMotion = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+const FRUSTUM_EDGES: Array<[number, number]> = [
+  [0, 1], [0, 2], [0, 4], [1, 3], [1, 5], [2, 3],
+  [2, 6], [3, 7], [4, 5], [4, 6], [5, 7], [6, 7],
+]
+
+/** Frustum-aligned candidate pool ported from RhineLabUI `archive-visibility.ts`. */
+class ArchiveVisibility {
+  private readonly probeCam = new THREE.PerspectiveCamera()
+  private readonly frustum = new THREE.Frustum()
+  private readonly matrix = new THREE.Matrix4()
+  private readonly inverse = new THREE.Matrix4()
+  private readonly box = new THREE.Box3()
+  private readonly slab = new THREE.Box3()
+  private readonly vertices = Array.from({ length: 8 }, () => new THREE.Vector3())
+  private readonly edgePoint = new THREE.Vector3()
+
+  collect(
+    source: THREE.PerspectiveCamera,
+    fogFar: number,
+    selLane: number,
+    selRow: number,
+    heroOffsetX: number,
+    heroOffsetZ: number,
+  ): ArchiveCell[] {
+    this.probeCam.copy(source, false)
+    this.probeCam.far = Math.min(source.far, Math.max(source.near + 1, fogFar + 14))
+    this.probeCam.updateProjectionMatrix()
+    const margin = 1.24
+    this.probeCam.projectionMatrix.elements[0] /= margin
+    this.probeCam.projectionMatrix.elements[5] /= margin
+    this.probeCam.projectionMatrixInverse.copy(this.probeCam.projectionMatrix).invert()
+    this.matrix.multiplyMatrices(this.probeCam.projectionMatrix, source.matrixWorldInverse)
+    this.frustum.setFromProjectionMatrix(this.matrix)
+    this.inverse.copy(this.matrix).invert()
+
+    for (let i = 0; i < 8; i++) {
+      this.vertices[i].set(i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1).applyMatrix4(this.inverse)
+    }
+    const bottom = FLOOR_Y - 2.2
+    const top = FLOOR_Y + 9.2
+    this.slab.makeEmpty()
+    for (const point of this.vertices) {
+      if (point.y >= bottom && point.y <= top) this.slab.expandByPoint(point)
+    }
+    for (const [a, b] of FRUSTUM_EDGES) {
+      const start = this.vertices[a]
+      const end = this.vertices[b]
+      const dy = end.y - start.y
+      if (Math.abs(dy) < 1e-9) continue
+      for (const y of [bottom, top]) {
+        const t = (y - start.y) / dy
+        if (t >= 0 && t <= 1) {
+          this.edgePoint.lerpVectors(start, end, t)
+          this.slab.expandByPoint(this.edgePoint)
+        }
+      }
+    }
+
+    const baseMinLane = Math.round(selLane) - 4
+    const baseMaxLane = Math.round(selLane) + 4
+    const baseMinRow = Math.round(selRow) - 16
+    const baseMaxRow = Math.round(selRow) + 15
+
+    let minLane = baseMinLane
+    let maxLane = baseMaxLane
+    let minRow = baseMinRow
+    let maxRow = baseMaxRow
+
+    if (!this.slab.isEmpty()) {
+      minLane = Math.min(baseMinLane, Math.floor((this.slab.min.x - 2.8 - heroOffsetX) / COLUMN_SPACING + selLane) - 1)
+      maxLane = Math.max(baseMaxLane, Math.ceil((this.slab.max.x + 2.8 - heroOffsetX) / COLUMN_SPACING + selLane) + 1)
+      minRow = Math.min(baseMinRow, Math.floor((this.slab.min.z - 0.6 - heroOffsetZ) / ROW_SPACING + selRow) - 2)
+      maxRow = Math.max(baseMaxRow, Math.ceil((this.slab.max.z + 0.6 - heroOffsetZ) / ROW_SPACING + selRow) + 2)
+    }
+
+    // Hard safety cap so an extreme aspect ratio can never stall a frame.
+    minLane = Math.max(minLane, Math.round(selLane) - 8)
+    maxLane = Math.min(maxLane, Math.round(selLane) + 8)
+    minRow = Math.max(minRow, Math.round(selRow) - 24)
+    maxRow = Math.min(maxRow, Math.round(selRow) + 24)
+
+    const cells: ArchiveCell[] = []
+    for (let lane = minLane; lane <= maxLane; lane++) {
+      const x = (lane - selLane) * COLUMN_SPACING + heroOffsetX
+      for (let row = minRow; row <= maxRow; row++) {
+        const z = (row - selRow) * ROW_SPACING + heroOffsetZ
+        this.box.min.set(x - 2.8, bottom, z - 1.2)
+        this.box.max.set(x + 2.8, top, z + 1.2)
+        if (this.frustum.intersectsBox(this.box)) cells.push({ lane, row })
+      }
+    }
+    return cells
+  }
+}
+
+/** Ported from RhineLabUI `archive-draw-coverage.ts`. */
+class ArchiveDrawCoverage {
+  private readonly frustum = new THREE.Frustum()
+  private readonly matrix = new THREE.Matrix4()
+  private readonly box = new THREE.Box3()
+
+  update(camera: THREE.PerspectiveCamera) {
+    this.matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+    this.frustum.setFromProjectionMatrix(this.matrix)
+  }
+
+  contains(x: number, y: number, z: number) {
+    this.box.min.set(x - 2.8, y - 0.3, z - 1.2)
+    this.box.max.set(x + 2.8, y + 4.1, z + 1.2)
+    return this.frustum.intersectsBox(this.box)
+  }
+}
+
+/** Adds uniform `rhineTheme` (0 light → 1 dark) remap to an array material. */
+function applyArrayThemeShader(material: THREE.Material, name: string): { value: number } {
+  const amount = { value: 0 }
+  // eslint-disable-next-line @typescript-eslint/unbound-method -- captured only to chain previous hook
+  const before = material.onBeforeCompile
+  const cache = material.customProgramCacheKey()
+  const darkColor = new THREE.Color(DARK_ARRAY_SURFACES[name] ?? '#626b70')
+  material.onBeforeCompile = (shader, renderer) => {
+    before.call(material, shader, renderer)
+    shader.uniforms.rhineTheme = amount
+    shader.uniforms.rhineDarkSurface = { value: darkColor }
+    shader.fragmentShader =
+      'uniform float rhineTheme;\nuniform vec3 rhineDarkSurface;\n' + shader.fragmentShader
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <roughnessmap_fragment>',
+      'diffuseColor.rgb = mix(diffuseColor.rgb, rhineDarkSurface, rhineTheme);\n#include <roughnessmap_fragment>',
+    )
+  }
+  material.customProgramCacheKey = () => `${cache}-rhine-array-theme-${name}`
+  return amount
+}
 
 /** Ported from RhineLabUI `motion.ts`: persistent ridge around the selected file. */
 function settlingWave(distance: number, time: number) {
@@ -243,6 +397,12 @@ export class RhineUnifiedStage {
   private readonly ovPos = new THREE.Vector3()
   private readonly detAim = new THREE.Vector3()
   private readonly detPos = new THREE.Vector3()
+  private readonly visibility = new ArchiveVisibility()
+  private readonly drawCoverage = new ArchiveDrawCoverage()
+  private drawnCells: ArchiveCell[] = []
+  private instanceCapacity = INITIAL_CAPACITY
+  private lastFogNear = 145
+  private lastFogFar = 165
   private readonly heroCenter = new THREE.Vector3()
   private readonly rightVec = new THREE.Vector3()
   private readonly upVec = new THREE.Vector3(0, 1, 0)
@@ -278,8 +438,8 @@ export class RhineUnifiedStage {
     this.container = container
     this.options = options
     this.info = options.track
-    const initLane = wrapIndex(options.initialLane ?? 2, LANES)
-    const initRow = wrapIndex(options.initialRow ?? 2, ROWS)
+    const initLane = wrapIndex(options.initialLane ?? 2, CONTENT_LANES)
+    const initRow = wrapIndex(options.initialRow ?? 2, CONTENT_ROWS)
     this.targetLane = initLane
     this.targetRow = initRow
     this.selLane = { value: initLane, velocity: 0 }
@@ -294,7 +454,7 @@ export class RhineUnifiedStage {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75))
     this.renderer.setSize(this.width, this.height, false)
     this.renderer.shadowMap.enabled = true
-    this.renderer.shadowMap.type = THREE.PCFShadowMap
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     const canvas = this.renderer.domElement
     canvas.className = 'rhine-unified__canvas'
@@ -311,25 +471,26 @@ export class RhineUnifiedStage {
 
     this.scene = new THREE.Scene()
     this.scene.background = new THREE.Color('#eae5e1')
-    this.scene.fog = new THREE.Fog('#eae5e1', 72, 104)
-    this.camera = new THREE.PerspectiveCamera(OVERVIEW_FOV, this.width / this.height, 0.5, 180)
+    this.scene.fog = new THREE.Fog('#eae5e1', 145, 165)
+    this.camera = new THREE.PerspectiveCamera(OVERVIEW_FOV_INIT, this.width / this.height, 5, 300)
 
     this.keyLight = createArchiveLighting(this.renderer, this.scene)
     this.keyLight.castShadow = true
     this.keyLight.shadow.mapSize.set(2048, 2048)
-    this.keyLight.shadow.bias = -0.0005
-    this.keyLight.shadow.normalBias = 0.03
-    this.keyLight.shadow.camera.near = 1
-    this.keyLight.shadow.camera.far = 52
+    this.keyLight.shadow.bias = -0.0003
+    this.keyLight.shadow.normalBias = 0.035
+    this.keyLight.shadow.radius = 4
+    this.keyLight.shadow.camera.near = 0.1
+    this.keyLight.shadow.camera.far = 45
     this.scene.add(this.keyLight.target)
 
     this.floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(180, 180),
-      new THREE.MeshStandardMaterial({ color: '#d8cbc0', roughness: 0.96, metalness: 0 }),
+      new THREE.PlaneGeometry(240, 240),
+      new THREE.MeshStandardMaterial({ color: '#d8c9b9', roughness: 0.95, metalness: 0 }),
     )
     this.floor.name = 'archive-floor'
     this.floor.rotation.x = -Math.PI / 2
-    this.floor.position.y = -2.3
+    this.floor.position.y = FLOOR_Y
     this.floor.receiveShadow = true
     this.scene.add(this.floor)
 
@@ -366,9 +527,8 @@ export class RhineUnifiedStage {
       if (this.disposed) return
       gltf.scene.updateMatrixWorld(true)
 
-      const arrayGeometries = new Map<string, THREE.BufferGeometry>()
+      const arraySpecs: Array<{ name: string, geometry: THREE.BufferGeometry, sourceMat: THREE.MeshPhysicalMaterial }> = []
       const heroMaterialBySurface = new Map<string, THREE.MeshPhysicalMaterial>()
-      const surfaceLookup = new Map(ARRAY_SURFACES.map(def => [def.name, def]))
 
       gltf.scene.traverse((object) => {
         const source = object as THREE.Mesh
@@ -378,6 +538,7 @@ export class RhineUnifiedStage {
         // GLTFLoader sanitizes node names; material names keep the original `.025` suffix.
         const rawMat = sourceMat.name ? sourceMat.name : source.name.replace(/^.*__/, '')
         const name = rawMat.replace(/\.\d+$/, '')
+        if (name === 'Carbon_Ink') return
 
         const heroGeometry = source.geometry.clone()
         heroGeometry.applyMatrix4(source.matrixWorld)
@@ -385,7 +546,7 @@ export class RhineUnifiedStage {
         const mesh = new THREE.Mesh(heroGeometry, prepared.mat)
         mesh.name = name
         mesh.userData.surface = name
-        mesh.castShadow = name === 'Optical_Diffuser' || name === 'Ivory_Edges'
+        mesh.castShadow = name === 'Optical_Diffuser'
         mesh.receiveShadow = true
         if (prepared.mat.userData.opticalOrder) mesh.renderOrder = prepared.mat.userData.opticalOrder as number
         this.hero.add(mesh)
@@ -404,32 +565,33 @@ export class RhineUnifiedStage {
           themeAmount: prepared.themeAmount,
         })
 
-        // Lightweight instanced card geometry for the 40-slot overview array.
-        if (surfaceLookup.has(name) && !arrayGeometries.has(name)) {
+        // Keep only the 5 structural shell surfaces for the tightly packed looping array.
+        if (ARRAY_SHELL_SURFACES.has(name) && !arraySpecs.some(spec => spec.name === name)) {
           const arrayGeometry = source.geometry.clone()
           arrayGeometry.applyMatrix4(source.matrixWorld)
-          arrayGeometries.set(name, arrayGeometry)
           this.geometrySet.add(arrayGeometry)
+          arraySpecs.push({ name, geometry: arrayGeometry, sourceMat: prepared.mat })
         }
       })
       void heroMaterialBySurface
 
       this.addHeroOverlays()
-      this.buildArray(arrayGeometries, surfaceLookup)
+      this.buildArray(arraySpecs)
       this.loaded = true
       this.controller.finish()
       this.lastClarity = -1
       this.applyClarity(1)
-      this.updateArray()
       const fieldHero = this.computeField(this.targetLane, this.targetRow)
-      this.hero.position.set(0, fieldHero + this.lift.value, 0)
+      this.hero.position.set(0, FLOOR_Y + fieldHero + this.lift.value, 0)
       this.hero.updateMatrixWorld(true)
       this.updateCamera()
+      this.updateArray()
       this.updateLight()
+      this.applyTheme(this.themeCurrent)
       this.sizeOverlayViewBox()
       this.renderer.render(this.scene, this.camera)
       this.writeStats()
-      this.options.onReady?.({ meshes: this.entries.length, cards: LANES * ROWS })
+      this.options.onReady?.({ meshes: this.entries.length, cards: this.drawnCells.length || INITIAL_CAPACITY })
       this.syncRunning()
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
@@ -481,32 +643,86 @@ export class RhineUnifiedStage {
     this.hero.add(this.coverMesh)
   }
 
-  private buildArray(geometries: Map<string, THREE.BufferGeometry>, lookup: Map<string, ArraySurfaceDef>) {
-    const count = LANES * ROWS
-    geometries.forEach((geometry, name) => {
-      const def = lookup.get(name)
-      if (!def) return
-      const light = new THREE.Color(def.light)
-      const dark = new THREE.Color(def.dark)
-      const mat = new THREE.MeshStandardMaterial({
-        color: light.clone(),
-        roughness: def.roughness,
-        metalness: def.metalness,
-        envMapIntensity: 0.45,
+  private buildArray(specs: Array<{ name: string, geometry: THREE.BufferGeometry, sourceMat: THREE.MeshPhysicalMaterial }>) {
+    let sharedMatrix: THREE.InstancedBufferAttribute | null = null
+    for (const { name, geometry, sourceMat } of specs) {
+      const mat = new THREE.MeshPhysicalMaterial({
+        color: sourceMat.color.clone(),
+        roughness: sourceMat.roughness,
+        metalness: sourceMat.metalness,
+        envMapIntensity: 0.6,
         side: THREE.FrontSide,
       })
-      const mesh = new THREE.InstancedMesh(geometry, mat, count)
+
+      if (name === 'Frosted_Polymer') {
+        mat.transmission = 0.78
+        mat.thickness = 0.28
+        mat.ior = 1.46
+        mat.attenuationColor = new THREE.Color('#d4c7b4')
+        mat.attenuationDistance = 1.2
+        mat.transparent = false
+        mat.color.set('#fff7ed')
+        mat.roughness = 0.28
+        mat.clearcoat = 0.3
+        mat.clearcoatRoughness = 0.25
+        mat.onBeforeCompile = (shader) => {
+          shader.vertexShader = 'varying float vPanelHeight;\n' + shader.vertexShader
+          shader.vertexShader = shader.vertexShader.replace(
+            '#include <begin_vertex>',
+            '#include <begin_vertex>\nvPanelHeight = position.y / 3.7;',
+          )
+          shader.fragmentShader = 'varying float vPanelHeight;\n' + shader.fragmentShader
+          shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <color_fragment>',
+            '#include <color_fragment>\ndiffuseColor.rgb *= mix(vec3(0.40, 0.30, 0.20), vec3(1.0, 0.98, 0.94), smoothstep(0.1, 1.0, vPanelHeight));',
+          )
+        }
+        mat.customProgramCacheKey = () => 'rhine-array-frosted-gradient'
+      } else if (name === 'Optical_Diffuser') {
+        mat.color.set('#806447')
+        mat.transmission = 0
+        mat.roughness = 0.7
+      } else if (name === 'Ivory_Edges') {
+        mat.transmission = 0
+        mat.color.set('#dcc9b0')
+        mat.roughness = 0.38
+      } else if (name === 'Index_Inlay') {
+        mat.color.set('#e4d6c5')
+        mat.metalness = 0.05
+      }
+
+      const themeAmount = applyArrayThemeShader(mat, name)
+      const mesh = new THREE.InstancedMesh(geometry, mat, this.instanceCapacity)
+      if (!sharedMatrix) {
+        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+        sharedMatrix = mesh.instanceMatrix
+      } else {
+        mesh.instanceMatrix = sharedMatrix
+      }
       mesh.name = `array-${name}`
-      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-      mesh.castShadow = def.shadow
+      mesh.castShadow = name === 'Optical_Diffuser'
       mesh.receiveShadow = true
       mesh.frustumCulled = false
+      mesh.count = 0
       this.arrayGroup.add(mesh)
       this.arrayMeshes.push(mesh)
-      this.arrayMaterials.push({ mat, light, dark })
+      this.arrayMaterials.push({ mat, themeAmount, name })
       this.materialSet.add(mat)
-    })
-    void count
+    }
+  }
+
+  private ensureInstanceCapacity(required: number) {
+    if (required <= this.instanceCapacity || !this.arrayMeshes.length) return
+    const nextCap = Math.max(required, this.instanceCapacity * 2)
+    const oldAttr = this.arrayMeshes[0].instanceMatrix
+    const nextAttr = new THREE.InstancedBufferAttribute(new Float32Array(nextCap * 16), 16)
+    nextAttr.setUsage(THREE.DynamicDrawUsage)
+    nextAttr.array.set(oldAttr.array)
+    for (const mesh of this.arrayMeshes) {
+      mesh.dispose()
+      mesh.instanceMatrix = nextAttr
+    }
+    this.instanceCapacity = nextCap
   }
 
   // ---------------------------------------------------------------------------
@@ -586,10 +802,10 @@ export class RhineUnifiedStage {
 
   /** Selects a cell using the nearest loop occurrence (shortest rail travel). */
   setSelection(lane: number, row: number) {
-    const laneNorm = wrapIndex(lane, LANES)
-    const rowNorm = wrapIndex(row, ROWS)
-    const nextLane = nearestOccurrence(laneNorm, this.targetLane, LANES)
-    const nextRow = nearestOccurrence(rowNorm, this.targetRow, ROWS)
+    const laneNorm = wrapIndex(lane, CONTENT_LANES)
+    const rowNorm = wrapIndex(row, CONTENT_ROWS)
+    const nextLane = nearestOccurrence(laneNorm, this.targetLane, CONTENT_LANES)
+    const nextRow = nearestOccurrence(rowNorm, this.targetRow, CONTENT_ROWS)
     if (nextLane === this.targetLane && nextRow === this.targetRow) return
     this.targetLane = nextLane
     this.targetRow = nextRow
@@ -598,6 +814,24 @@ export class RhineUnifiedStage {
     this.pulses.push({ lane: nextLane, row: nextRow, time: this.simTime })
     if (this.pulses.length > 8) this.pulses.shift()
     this.writeStats()
+  }
+
+  private rebaseCoordinates() {
+    const shiftLane = Math.abs(this.targetLane) > 2048
+      ? Math.round((this.targetLane - 2) / CONTENT_LANES) * CONTENT_LANES
+      : 0
+    const shiftRow = Math.abs(this.targetRow) > 2048
+      ? Math.round((this.targetRow - 2) / CONTENT_ROWS) * CONTENT_ROWS
+      : 0
+    if (!shiftLane && !shiftRow) return
+    this.targetLane -= shiftLane
+    this.targetRow -= shiftRow
+    this.selLane.value -= shiftLane
+    this.selRow.value -= shiftRow
+    for (const pulse of this.pulses) {
+      pulse.lane -= shiftLane
+      pulse.row -= shiftRow
+    }
   }
 
   setDetailOverlay(overlay: DetailOverlayRefs | null) {
@@ -711,8 +945,9 @@ export class RhineUnifiedStage {
         this.selRow.velocity = 0
       }
     }
-    // Prune finished pulses
+    // Prune finished pulses & rebase coordinates before float drift
     if (this.pulses.length) this.pulses = this.pulses.filter(p => this.simTime - p.time <= 3.2)
+    if (this.mode === 'overview') this.rebaseCoordinates()
 
     // Rotation (detail drag + inertia + spring back; exit alignment) ----------
     if (this.mode === 'detail') {
@@ -795,17 +1030,24 @@ export class RhineUnifiedStage {
     }
 
     // Hero & array transforms ---------------------------------------------------
-    this.updateArray()
     const fieldHero = this.computeField(this.targetLane, this.targetRow)
     const heroX = (this.targetLane - this.selLane.value) * COLUMN_SPACING
     const heroZ = (this.targetRow - this.selRow.value) * ROW_SPACING
-    this.hero.position.set(heroX, fieldHero + this.lift.value, heroZ)
-    this.hero.rotation.set(this.pitch.value * 0.55, this.yaw.value, 0)
+    const heroSlope = this.computeField(this.targetLane, this.targetRow + 0.5) - this.computeField(this.targetLane, this.targetRow - 0.5)
+    const dProgress = smooth(clamp01(this.detail.value))
+    const heroLiftNorm = smooth(clamp01(this.lift.value / REVEAL_LIFT))
+    this.hero.position.set(heroX, FLOOR_Y + fieldHero + this.lift.value, heroZ)
+    this.hero.rotation.set(
+      this.pitch.value * 0.55 + heroSlope * 0.024 * (1 - dProgress) * (1 - heroLiftNorm),
+      this.yaw.value,
+      0,
+    )
     const arrayLower = smooth(clamp01((this.detail.value - 0.38) / 0.62))
     this.arrayGroup.position.y = -arrayLower * 9.5
     this.arrayGroup.visible = this.mode === 'overview' || this.detail.value < 0.985
 
     this.updateCamera()
+    this.updateArray()
     this.updateLight()
     this.updateOverlay(frameForUi)
     this.emitAnchor()
@@ -854,8 +1096,8 @@ export class RhineUnifiedStage {
     for (const entry of this.entries) entry.themeAmount.value = amount
     this.coverMaterial?.color.copy(this.coverLight).lerp(this.coverDark, amount)
     for (const entry of this.arrayMaterials) {
-      entry.mat.color.copy(entry.light).lerp(entry.dark, amount)
-      entry.mat.envMapIntensity = THREE.MathUtils.lerp(0.45, 0.3, amount)
+      entry.themeAmount.value = amount
+      entry.mat.envMapIntensity = THREE.MathUtils.lerp(0.6, 0.34, amount)
     }
   }
 
@@ -878,73 +1120,106 @@ export class RhineUnifiedStage {
 
   private updateArray() {
     if (!this.arrayMeshes.length) return
-    for (let lane = 0; lane < LANES; lane++) {
-      const laneOcc = nearestOccurrence(lane, this.selLane.value, LANES)
-      const x = (laneOcc - this.selLane.value) * COLUMN_SPACING
-      for (let row = 0; row < ROWS; row++) {
-        const rowOcc = nearestOccurrence(row, this.selRow.value, ROWS)
-        const z = (rowOcc - this.selRow.value) * ROW_SPACING
-        const y = this.computeField(laneOcc, rowOcc)
-        this.dummy.position.set(x, y, z)
-        this.dummy.rotation.set(0, 0, 0)
-        this.dummy.scale.setScalar(1)
-        this.dummy.updateMatrix()
-        const index = lane * ROWS + row
-        for (const mesh of this.arrayMeshes) mesh.setMatrixAt(index, this.dummy.matrix)
-      }
+    const d = smooth(clamp01(this.detail.value))
+    const arrayYOffset = this.arrayGroup.position.y
+    const candidates = this.visibility.collect(
+      this.camera,
+      this.lastFogFar,
+      this.selLane.value,
+      this.selRow.value,
+      0,
+      0,
+    )
+    this.drawCoverage.update(this.camera)
+    this.drawnCells = []
+    for (const cell of candidates) {
+      // Eliminate hero ghosting: only the standalone hero double-ring cassette renders at (targetLane, targetRow).
+      if (cell.lane === this.targetLane && cell.row === this.targetRow) continue
+      const x = (cell.lane - this.selLane.value) * COLUMN_SPACING
+      const z = (cell.row - this.selRow.value) * ROW_SPACING
+      const y = FLOOR_Y + this.computeField(cell.lane, cell.row)
+      if (!this.drawCoverage.contains(x, y + arrayYOffset, z)) continue
+      const slope = this.computeField(cell.lane, cell.row + 0.5) - this.computeField(cell.lane, cell.row - 0.5)
+      this.dummy.position.set(x, y, z)
+      this.dummy.rotation.set(slope * 0.024 * (1 - d), 0, 0)
+      this.dummy.scale.setScalar(1)
+      this.dummy.updateMatrix()
+      const idx = this.drawnCells.length
+      this.ensureInstanceCapacity(idx + 1)
+      this.drawnCells.push(cell)
+      this.arrayMeshes[0].setMatrixAt(idx, this.dummy.matrix)
     }
-    for (const mesh of this.arrayMeshes) mesh.instanceMatrix.needsUpdate = true
+    const count = this.drawnCells.length
+    for (const mesh of this.arrayMeshes) mesh.count = count
+    this.arrayMeshes[0].instanceMatrix.needsUpdate = true
   }
 
   private updateCamera() {
     this.heroCenter.set(this.hero.position.x, this.hero.position.y + 1.85, this.hero.position.z)
     const aspect = Math.max(0.45, this.width / this.height)
+    const d = smooth(clamp01(this.detail.value))
 
-    // Overview long-lens oblique grid.
-    this.ovAim.copy(this.heroCenter)
-    this.ovAim.y -= 0.22
+    // Overview framing aligned with RhineLabUI: yaw 59°, elev 19°, dist 140, span 7.33.
+    // Keep hero slightly left of center so the frameless callout sits cleanly at mid-right.
+    const baseOverviewSpan = Math.max(OVERVIEW_SPAN, OVERVIEW_SPAN * (16 / 9) / aspect)
+    const compact = this.width < 1040
+    this.viewDir.copy(OVERVIEW_DIR)
+    this.rightVec.crossVectors(this.upVec, this.viewDir).normalize()
+    const overviewShiftX = (compact ? 0.14 : 0.175) * baseOverviewSpan * aspect
+    this.ovAim.copy(this.heroCenter).addScaledVector(this.rightVec, overviewShiftX)
+    this.ovAim.y -= compact ? 0.34 : 0.42
     this.ovPos.copy(this.ovAim).addScaledVector(OVERVIEW_DIR, OVERVIEW_DISTANCE)
 
-    // Detail framing: same long-lens solve as RhineLabUI, camera left-front.
+    // Detail framing: long-lens push-in (140 → 72, span 7.33 → 5.9), hero on left.
+    const baseDetailSpan = Math.max(DETAIL_SPAN, DETAIL_SPAN * (16 / 9) / aspect)
+    const detailX = compact ? 0.27 : 550 / 1920
     this.viewDir.copy(DETAIL_DIR)
     this.rightVec.crossVectors(this.upVec, this.viewDir).normalize()
-    const visibleHeight = Math.max(7.7, 12.3 / aspect)
-    const tanHalf = Math.tan(THREE.MathUtils.degToRad(DETAIL_FOV / 2))
-    const distance = visibleHeight / (2 * tanHalf)
-    const compact = this.width < 1000
-    const detailX = compact ? 0.25 : 0.24
-    const shiftRight = (0.5 - detailX) * visibleHeight * aspect
-    this.detAim.copy(this.heroCenter).addScaledVector(this.rightVec, shiftRight)
-    this.detPos.copy(this.detAim).addScaledVector(this.viewDir, distance)
+    const detailShiftX = (0.5 - detailX) * baseDetailSpan * aspect
+    this.detAim.copy(this.heroCenter).addScaledVector(this.rightVec, detailShiftX)
+    this.detPos.copy(this.detAim).addScaledVector(this.viewDir, DETAIL_DISTANCE)
 
-    const d = smooth(clamp01(this.detail.value))
     const swirl = Math.sin(d * Math.PI)
     this.camPos.lerpVectors(this.ovPos, this.detPos, d)
-    // Gentle arc so the push-in orbits instead of cutting straight through cards.
-    this.camPos.x -= swirl * 1.6
-    this.camPos.y += swirl * 0.8
+    this.camPos.x -= swirl * 1.4
+    this.camPos.y += swirl * 0.7
     this.camAim.lerpVectors(this.ovAim, this.detAim, d)
 
     this.camera.position.copy(this.camPos)
     this.camera.lookAt(this.camAim)
-    const targetFov = THREE.MathUtils.lerp(OVERVIEW_FOV, DETAIL_FOV, d)
+
+    const activeDist = THREE.MathUtils.lerp(OVERVIEW_DISTANCE, DETAIL_DISTANCE, d)
+    const activeSpan = THREE.MathUtils.lerp(baseOverviewSpan, baseDetailSpan, d)
+    const targetFov = THREE.MathUtils.radToDeg(2 * Math.atan(activeSpan / (2 * activeDist)))
     if (Math.abs(this.camera.fov - targetFov) > 0.001) {
       this.camera.fov = targetFov
       this.camera.updateProjectionMatrix()
     }
+
+    // Dynamic fog anchored to rendered camera distance so far rows melt seamlessly into paper/dark sky.
+    const fog = this.scene.fog as THREE.Fog | null
+    if (fog) {
+      const renderedDistance = this.camera.position.distanceTo(this.camAim)
+      const fogTheme = this.themeCurrent
+      fog.near = renderedDistance + THREE.MathUtils.lerp(5 - 4 * fogTheme, -1, d)
+      fog.far = renderedDistance + THREE.MathUtils.lerp(25 - 9 * fogTheme, 12, d)
+      this.lastFogNear = fog.near
+      this.lastFogFar = fog.far
+    }
+
     this.camera.updateMatrixWorld()
     this.hero.updateMatrixWorld(true)
   }
 
   private updateLight() {
     const d = smooth(clamp01(this.detail.value))
-    const extent = THREE.MathUtils.lerp(15.5, 5.4, d)
+    const extent = THREE.MathUtils.lerp(16, 5.4, d)
     this.keyLight.target.position.copy(this.heroCenter)
-    this.keyLight.target.position.y -= 0.6
+    this.keyLight.target.position.y -= 0.5
     this.keyLight.position.set(
-      this.keyLight.target.position.x - 10,
-      this.keyLight.target.position.y + 19,
-      this.keyLight.target.position.z - 6.5,
+      this.keyLight.target.position.x - 6,
+      this.keyLight.target.position.y + 14,
+      this.keyLight.target.position.z - 5,
     )
     this.keyLight.target.updateMatrixWorld()
     if (Math.abs(extent - this.lastShadowExtent) > 0.04) {
@@ -1156,14 +1431,15 @@ export class RhineUnifiedStage {
     if (rect.width <= 0 || rect.height <= 0) return null
     this.pointerNdc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1)
     this.raycaster.setFromCamera(this.pointerNdc, this.camera)
-    const hits = this.raycaster.intersectObjects([...this.heroHitMeshes, ...this.arrayMeshes], false)
+    const hits = this.raycaster.intersectObjects([...this.heroHitMeshes, this.arrayMeshes[0]], false)
     for (const hit of hits) {
       if (hit.object.userData.isHero) {
-        return { lane: wrapIndex(this.targetLane, LANES), row: wrapIndex(this.targetRow, ROWS) }
+        return { lane: wrapIndex(this.targetLane, CONTENT_LANES), row: wrapIndex(this.targetRow, CONTENT_ROWS) }
       }
       const id = (hit as THREE.Intersection & { instanceId?: number }).instanceId
-      if (id != null && id >= 0 && id < LANES * ROWS) {
-        return { lane: Math.floor(id / ROWS), row: id % ROWS }
+      if (id != null && id >= 0 && id < this.drawnCells.length) {
+        const cell = this.drawnCells[id]
+        return { lane: wrapIndex(cell.lane, CONTENT_LANES), row: wrapIndex(cell.row, CONTENT_ROWS) }
       }
     }
     return null
@@ -1193,17 +1469,19 @@ export class RhineUnifiedStage {
     data.scan = String(fr.intervals.length)
     data.detail = this.detail.value.toFixed(3)
     data.lift = this.lift.value.toFixed(3)
-    data.lane = String(wrapIndex(Math.round(this.selLane.value), LANES))
-    data.row = String(wrapIndex(Math.round(this.selRow.value), ROWS))
-    data.targetLane = String(wrapIndex(this.targetLane, LANES))
-    data.targetRow = String(wrapIndex(this.targetRow, ROWS))
+    data.lane = String(wrapIndex(Math.round(this.selLane.value), CONTENT_LANES))
+    data.row = String(wrapIndex(Math.round(this.selRow.value), CONTENT_ROWS))
+    data.targetLane = String(wrapIndex(this.targetLane, CONTENT_LANES))
+    data.targetRow = String(wrapIndex(this.targetRow, CONTENT_ROWS))
     data.theme = this.themeTarget > 0.5 ? 'dark' : 'light'
     data.paused = paused ? '1' : '0'
     data.pausedBy = this.externalPaused ? 'external' : this.hiddenPaused ? 'hidden' : this.focusPaused ? 'focus' : ''
-    data.cards = String(LANES * ROWS)
+    data.cards = String(this.drawnCells.length)
+    data.pool = String(this.instanceCapacity)
     data.meshes = String(this.entries.length)
     data.cover = this.info.coverUrl ? '1' : '0'
     data.webgl = this.renderer.capabilities.isWebGL2 ? 'webgl2' : 'webgl1'
+    data.fog = `${this.lastFogNear.toFixed(1)},${this.lastFogFar.toFixed(1)}`
     data.hero = `${this.hero.position.x.toFixed(2)},${this.hero.position.y.toFixed(2)},${this.hero.position.z.toFixed(2)}`
     data.stats = JSON.stringify({
       state: data.state,
@@ -1221,7 +1499,8 @@ export class RhineUnifiedStage {
       theme: data.theme,
       paused,
       pausedBy: data.pausedBy,
-      cards: LANES * ROWS,
+      cards: this.drawnCells.length,
+      pool: this.instanceCapacity,
       meshes: this.entries.length,
       hero: [Number(this.hero.position.x.toFixed(3)), Number(this.hero.position.y.toFixed(3)), Number(this.hero.position.z.toFixed(3))],
       yaw: Number(this.yaw.value.toFixed(3)),

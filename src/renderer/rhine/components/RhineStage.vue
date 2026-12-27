@@ -9,14 +9,26 @@
     :data-row="selectedRow"
   >
     <div ref="hostRef" class="rhine-stage__canvas-host" data-rhine-stage="unified" />
+    <div class="rhine-stage__atmosphere" aria-hidden="true" />
     <div class="rhine-stage__grain" aria-hidden="true" />
 
     <!-- top HUD: draggable shell, buttons explicitly no-drag -->
     <header class="rhine-stage__top" :aria-hidden="String(isShowPlayerDetail)">
       <div class="rhine-stage__brand" aria-label="Rhine Lab — Synthesize Information — Analysis OS">
-        <strong>RHINE LAB</strong>
-        <span>SYNTHESIZE INFORMATION</span>
-        <em>ANALYSIS <b>OS</b></em>
+        <div class="rhine-stage__brand-inner">
+          <h1>RHINE LAB</h1>
+          <div class="rhine-stage__brand-sub">SYNTHESIZE INFORMATION</div>
+          <p class="rhine-stage__brand-os">
+            <span class="rhine-stage__brand-analysis" aria-hidden="true">
+              <span
+                v-for="(glyph, idx) in BRAND_ANALYSIS_GLYPHS"
+                :key="idx"
+                :style="{ left: `${glyph.left}px` }"
+              >{{ glyph.ch }}</span>
+            </span>
+            <b>OS</b>
+          </p>
+        </div>
       </div>
       <div class="rhine-stage__tools">
         <button type="button" class="rhine-stage__tool" title="打开 ARCHIVE INDEX 曲库抽屉（/）" @click="openIndexSearch">
@@ -30,8 +42,8 @@
           <i class="rhine-stage__glyph">{{ rhineState.appearance === 'dark' ? '◐' : '◑' }}</i>
           <span>{{ rhineState.appearance === 'dark' ? 'DARK' : 'LIGHT' }}</span>
         </button>
-        <button type="button" class="rhine-stage__tool" title="纯 2D / 超级性能模式（关闭 WebGL）" @click="toggleRhinePerf2d">
-          <i class="rhine-stage__glyph">◫</i><span>2D</span>
+        <button type="button" class="rhine-stage__tool" :title="rhineState.perf2d ? '切换为 3D 主舞台' : '切换为纯 2D 性能模式'" @click="toggleRhinePerf2d">
+          <i class="rhine-stage__glyph">◫</i><span>{{ rhineState.perf2d ? '2D' : '3D' }}</span>
         </button>
         <button type="button" class="rhine-stage__tool rhine-stage__tool--icon" title="设置" aria-label="设置" @click="openSettingsDrawer">
           <i class="rhine-stage__glyph">⚙</i><span class="rhine-stage__tool-label">设置</span>
@@ -51,13 +63,12 @@
       aria-live="polite"
     >
       <div class="rhine-stage__callout-kicker">
-        <span>{{ columnMeta.en }}</span><i>/</i><span>{{ columnMeta.zh }}</span>
+        <span>INTERNAL DATABASE</span><i>/</i><span>{{ columnMeta.zh }}</span>
       </div>
       <div class="rhine-stage__callout-file">
-        <span>FILE NUMBER:</span>
-        <strong>X-<RhineRollingNumber :value="selectedItem.index" :digits="3" :animated="!selectedItem.empty" /></strong>
+        <span class="rhine-stage__callout-label">FILE NUMBER:</span>
+        <strong class="rhine-stage__callout-num">X-<RhineRollingNumber :value="selectedItem.index" :digits="3" :animated="!selectedItem.empty" /></strong>
       </div>
-      <div class="rhine-stage__callout-rule" />
       <div :key="selectedItem.key" class="rhine-stage__callout-title">
         <h2 :title="selectedItem.name">{{ selectedItem.name }}</h2>
         <span>REFERENCE AREA</span>
@@ -116,60 +127,57 @@
         <div class="rhine-stage__foot-left"><i>•</i> SESSION AUTHORIZED</div>
       </div>
 
-      <div class="rhine-stage__ticks">
-        <button type="button" class="rhine-ticknav" aria-label="上一份档案（↑）" title="上一份档案 ↑" @click="moveRow(-1)">↑</button>
-        <div class="rhine-stage__tickbar" role="tablist" aria-label="档案槽位 01-08">
-          <button
-            v-for="n in ARCHIVE_ROWS"
-            :key="n"
-            type="button"
-            class="rhine-stage__tick"
-            :class="{ 'is-active': selectedRow === n - 1 }"
-            role="tab"
-            :aria-selected="String(selectedRow === n - 1)"
-            :aria-label="`档案 ${String(n).padStart(2, '0')}`"
-            @click="selectCell(selectedLane, n - 1)"
-          >
-            <i />
-            <span>{{ n }}</span>
-          </button>
-        </div>
-        <button type="button" class="rhine-ticknav" aria-label="下一份档案（↓）" title="下一份档案 ↓" @click="moveRow(1)">↓</button>
-      </div>
+      <div class="rhine-stage__center">
+        <div class="rhine-stage__center-row">
+          <div class="rhine-stage__ticks">
+            <button type="button" class="rhine-ticknav" aria-label="上一份档案（↑）" title="上一份档案 ↑" @click="moveRow(-1)">↑</button>
+            <div class="rhine-stage__tickbar" role="tablist" aria-label="档案槽位 01-08">
+              <button
+                v-for="n in ARCHIVE_ROWS"
+                :key="n"
+                type="button"
+                class="rhine-stage__tick"
+                :class="{ 'is-active': selectedRow === n - 1 }"
+                role="tab"
+                :aria-selected="String(selectedRow === n - 1)"
+                :aria-label="`档案 ${String(n).padStart(2, '0')}`"
+                @click="selectCell(selectedLane, n - 1)"
+              >
+                <i />
+              </button>
+            </div>
+            <button type="button" class="rhine-ticknav" aria-label="下一份档案（↓）" title="下一份档案 ↓" @click="moveRow(1)">↓</button>
+          </div>
 
-      <div class="rhine-stage__column">
-        <button type="button" class="rhine-colnav" aria-label="上一分类（←）" title="上一分类 ←" @click="moveColumn(-1)">←</button>
-        <div class="rhine-stage__column-copy">
-          <div class="rhine-stage__micro">COLUMN {{ columnCountLabel }}</div>
-          <div :key="columnMeta.id" class="rhine-stage__column-name">
-            {{ columnMeta.zh }} <em>{{ columnMeta.short }}</em>
+          <div class="rhine-stage__column">
+            <button type="button" class="rhine-colnav" aria-label="上一分类（←）" title="上一分类 ←" @click="moveColumn(-1)">←</button>
+            <div class="rhine-stage__column-copy">
+              <div class="rhine-stage__micro">COLUMN {{ columnCountLabel }}</div>
+              <div :key="columnMeta.id" class="rhine-stage__column-name">
+                {{ columnMeta.zh }} <em>{{ columnMeta.short }}</em>
+              </div>
+            </div>
+            <button type="button" class="rhine-colnav" aria-label="下一分类（→）" title="下一分类 →" @click="moveColumn(1)">→</button>
           </div>
         </div>
-        <button type="button" class="rhine-colnav" aria-label="下一分类（→）" title="下一分类 →" @click="moveColumn(1)">→</button>
+        <div class="rhine-stage__hints" :aria-hidden="String(isShowPlayerDetail)">
+          ← → 切换分类 / ↑ ↓ 选定档案 / ENTER 访问 / / 打开曲库索引
+        </div>
       </div>
 
       <div class="rhine-stage__meta">
-        <div class="rhine-stage__powered">POWERED BY RHINE LAB <i>—</i></div>
         <button type="button" class="rhine-stage__now" :disabled="!hasTrack" :title="hasTrack ? '进入当前播放详情' : '当前没有正在播放的歌曲'" @click="openCurrentDetail">
-          <span class="rhine-stage__now-art">
-            <img v-if="nowPlayingPic" :src="nowPlayingPic" alt="" />
-            <i v-else>♪</i>
-          </span>
-          <span class="rhine-stage__now-copy">
-            <em>NOW PLAYING / 正在播放</em>
-            <strong>{{ hasTrack ? nowPlayingName : 'NO ACTIVE SIGNAL' }}</strong>
-          </span>
-          <i class="rhine-stage__now-arrow">↗</i>
+          <i class="rhine-stage__now-dot" :class="{ 'is-live': hasTrack }" aria-hidden="true" />
+          <span class="rhine-stage__now-label">NOW PLAYING</span>
+          <strong class="rhine-stage__now-name">{{ hasTrack ? nowPlayingName : 'NO ACTIVE SIGNAL' }}</strong>
+          <i class="rhine-stage__now-arrow" aria-hidden="true">↗</i>
         </button>
+        <div class="rhine-stage__powered">POWERED BY <b>RHINE LAB</b> <i /></div>
         <div class="rhine-stage__foot-right">
           <span>{{ footerName }}</span><span>/</span><RhineRollingClock /><span>REINITIALIZE ↗</span>
         </div>
       </div>
     </footer>
-
-    <div class="rhine-stage__hints" :aria-hidden="String(isShowPlayerDetail)">
-      ← → 切换分类 / ↑ ↓ 选定档案 / ENTER 访问 / / 打开曲库索引
-    </div>
   </div>
 </template>
 
@@ -212,6 +220,12 @@ const rootRef = ref<HTMLElement | null>(null)
 const hostRef = ref<HTMLElement | null>(null)
 const calloutRef = ref<HTMLElement | null>(null)
 
+// Optical letter positions for "ANALYSIS" ported verbatim from RhineLabUI `brand.ts`.
+const BRAND_ANALYSIS_GLYPHS = [...'ANALYSIS'].map((ch, i) => ({
+  ch,
+  left: [2, 28, 55, 81, 103, 129, 154, 166][i] ?? 0,
+}))
+
 const selectedLane = ref(2)
 const selectedRow = ref(2)
 const ready = ref(false)
@@ -241,7 +255,6 @@ const selectedTrackInfo = computed<ArchiveTrackInfo>(() => archiveItemTrackInfo(
 
 const hasTrack = computed(() => !!playMusicInfo.musicInfo && !!musicInfo.name)
 const nowPlayingName = computed(() => firstText(musicInfo.name, 'UNTITLED ARCHIVE'))
-const nowPlayingPic = computed(() => musicInfo.pic ?? '')
 const footerName = computed(() => {
   const raw = firstText(musicInfo.singer, musicInfo.name, 'RHINE LAB').trim()
   const clean = raw.split(/[、,/&]/)[0]?.trim() ?? ''
@@ -458,14 +471,13 @@ function handleAnchor(anchor: { x: number, y: number } | null) {
   const rect = root.getBoundingClientRect()
   const relX = anchor.x - rect.left
   const relY = anchor.y - rect.top
-  const cw = el.offsetWidth || 360
-  const ch = el.offsetHeight || 190
-  let left = relX + Math.max(24, rect.width * 0.032)
-  let top = relY - ch * 0.36
-  if (left + cw > rect.width - 26) left = relX - cw - 26
-  if (left < 24) left = relX + 24
-  left = Math.max(24, Math.min(rect.width - cw - 24, left))
-  top = Math.max(82, Math.min(rect.height - ch - 168, top))
+  const cw = el.offsetWidth || 420
+  const ch = el.offsetHeight || 168
+  let left = relX + Math.max(46, rect.width * 0.068)
+  let top = relY - ch * 0.44
+  if (left + cw > rect.width - 28) left = rect.width - cw - 28
+  if (left < 28) left = 28
+  top = Math.max(96, Math.min(rect.height - ch - 148, top))
   el.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`
   el.style.opacity = '1'
 }
@@ -650,30 +662,42 @@ onBeforeUnmount(() => {
   pointer-events: auto;
   canvas { display: block; width: 100%; height: 100%; outline: none; }
 }
+.rhine-stage__atmosphere {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(234, 231, 226, 0.35), transparent 38%),
+    radial-gradient(ellipse at 42% 47%, transparent 32%, rgba(232, 229, 225, 0.19) 85%);
+}
+html[data-rhine='dark'] .rhine-stage__atmosphere {
+  background:
+    linear-gradient(180deg, rgba(17, 24, 27, 0.42), transparent 40%),
+    radial-gradient(ellipse at 42% 47%, transparent 30%, rgba(17, 24, 27, 0.42) 88%);
+}
 .rhine-stage__grain {
   position: absolute;
   inset: 0;
   z-index: 1;
   pointer-events: none;
-  opacity: .55;
+  opacity: .38;
   background-image:
-    repeating-linear-gradient(0deg, rgba(var(--rhine-ink-rgb), .022) 0 1px, transparent 1px 4px),
-    radial-gradient(120% 110% at 50% 46%, transparent 56%, rgba(var(--rhine-ink-rgb), .075) 100%);
+    repeating-linear-gradient(0deg, rgba(var(--rhine-ink-rgb), .016) 0 1px, transparent 1px 4px);
 }
 html[data-rhine='dark'] .rhine-stage__grain {
-  opacity: .7;
+  opacity: .42;
   background-image:
-    repeating-linear-gradient(0deg, rgba(255, 255, 255, .02) 0 1px, transparent 1px 4px),
-    radial-gradient(120% 110% at 50% 46%, transparent 52%, rgba(0, 0, 0, .36) 100%);
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, .016) 0 1px, transparent 1px 4px);
 }
 
 /* ---------- top HUD ---------- */
 .rhine-stage__top {
   position: absolute;
   z-index: 5;
-  top: 18px;
-  left: 28px;
-  right: 18px;
+  top: 22px;
+  left: 32px;
+  right: 22px;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -683,43 +707,69 @@ html[data-rhine='dark'] .rhine-stage__grain {
   transition: opacity 180ms ease;
   user-select: none;
 }
+/* 1:1 RhineLabUI 270px typographic brand rectangle, scaled proportionally */
 .rhine-stage__brand {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  width: 194px;
+  height: 82px;
+  pointer-events: none;
+  flex: none;
+  position: relative;
+}
+.rhine-stage__brand-inner {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 270px;
   line-height: 1;
   color: var(--rhine-ink);
-  pointer-events: none;
-  strong {
-    font-size: clamp(23px, 2.5vw, 38px);
-    font-weight: 700;
-    letter-spacing: .075em;
-    white-space: nowrap;
+  white-space: nowrap;
+  transform-origin: top left;
+  transform: scale(.72);
+  h1 {
+    font-size: 44px;
+    letter-spacing: 2.324px;
+    line-height: 48px;
+    margin: 0;
+    font-weight: 750;
   }
-  span {
-    font-size: clamp(9px, .84vw, 13px);
-    font-weight: 500;
-    letter-spacing: .115em;
-    color: var(--rhine-ink);
-    opacity: .88;
-    white-space: nowrap;
+}
+.rhine-stage__brand-sub {
+  font-size: 19px;
+  line-height: 23px;
+  letter-spacing: .587px;
+  font-weight: 600;
+  color: var(--rhine-ink);
+}
+.rhine-stage__brand-os {
+  margin: 0;
+  font-size: 35px;
+  line-height: 40px;
+  letter-spacing: 0;
+  word-spacing: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  color: var(--rhine-ink);
+  b {
+    font-size: 35px;
+    line-height: 40px;
+    font-weight: 750;
+    letter-spacing: 3px;
   }
-  em {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    font-style: normal;
-    font-size: clamp(12px, 1.12vw, 18px);
-    font-weight: 500;
-    letter-spacing: .09em;
-    color: var(--rhine-ink);
-    white-space: nowrap;
-    b {
-      font-size: clamp(26px, 2.75vw, 43px);
-      font-weight: 700;
-      line-height: .8;
-      letter-spacing: .015em;
-    }
+}
+.rhine-stage__brand-analysis {
+  position: relative;
+  display: block;
+  width: 189px;
+  height: 40px;
+  > span {
+    position: absolute;
+    top: 0;
+    font-size: 35px;
+    line-height: 40px;
+    font-weight: 400;
+    letter-spacing: 0;
+    font-kerning: none;
   }
 }
 .rhine-stage__tools {
@@ -792,69 +842,80 @@ html[data-rhine='dark'] .rhine-stage__grain {
   color: var(--rhine-close-fg);
 }
 
-/* ---------- focus callout ---------- */
+/* ---------- focus callout (frameless, feathered radial glow) ---------- */
 .rhine-stage__callout {
   position: absolute;
   z-index: 4;
   left: 0;
   top: 0;
-  width: clamp(270px, 27vw, 410px);
-  padding: 0;
+  width: clamp(320px, 34vw, 520px);
+  padding: 16px 20px 14px;
   pointer-events: none;
   opacity: 0;
   will-change: transform, opacity;
   transition: opacity 220ms ease;
+  &::before {
+    content: '';
+    position: absolute;
+    inset: -90px -140px;
+    z-index: -1;
+    pointer-events: none;
+    background: radial-gradient(ellipse 58% 54% at 42% 48%, rgba(234, 229, 225, .62) 0%, rgba(234, 229, 225, .24) 40%, transparent 70%);
+  }
+}
+html[data-rhine='dark'] .rhine-stage__callout::before {
+  background: radial-gradient(ellipse 58% 54% at 42% 48%, rgba(17, 24, 27, .64) 0%, rgba(17, 24, 27, .24) 40%, transparent 70%);
 }
 .rhine-stage__callout-kicker {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: clamp(8.5px, .72vw, 10px);
+  gap: 8px;
+  font-size: clamp(8.5px, .7vw, 10.5px);
   font-weight: 600;
   letter-spacing: .16em;
-  color: var(--rhine-muted);
+  color: rgba(var(--rhine-ink-rgb), .5);
   white-space: nowrap;
-  margin-bottom: 7px;
+  margin-bottom: 10px;
   i { font-style: normal; opacity: .55; }
 }
 .rhine-stage__callout-file {
   display: flex;
   align-items: baseline;
-  gap: 7px;
-  font-size: clamp(9px, .8vw, 11px);
-  font-weight: 600;
-  letter-spacing: .11em;
+  gap: 8px;
+  font-size: clamp(19px, 1.85vw, 27px);
+  font-weight: 750;
+  letter-spacing: .015em;
+  line-height: 1.08;
   white-space: nowrap;
   color: var(--rhine-ink);
-  strong {
-    font-size: clamp(23px, 2.25vw, 34px);
-    font-weight: 700;
-    letter-spacing: .015em;
-    line-height: 1;
-    display: inline-flex;
-    align-items: baseline;
-    white-space: nowrap;
-  }
 }
-.rhine-stage__callout-rule {
-  height: 1px;
-  width: 100%;
-  margin: 10px 0 12px;
-  background: rgba(var(--rhine-ink-rgb), .3);
+.rhine-stage__callout-label {
+  font: inherit;
+  letter-spacing: .015em;
+}
+.rhine-stage__callout-num {
+  font: inherit;
+  letter-spacing: .015em;
+  display: inline-flex;
+  align-items: baseline;
+  white-space: nowrap;
+  :global(.rn-root) { font-weight: 750; letter-spacing: 0; }
 }
 .rhine-stage__callout-title {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: 18px;
+  margin-top: 18px;
   animation: rhineCalloutRoll 340ms cubic-bezier(.22, 1, .36, 1) both;
   h2 {
     margin: 0;
     min-width: 0;
-    font-size: clamp(19px, 1.85vw, 28px);
-    font-weight: 700;
-    line-height: 1.15;
-    letter-spacing: .005em;
+    max-width: 74%;
+    font-size: clamp(15px, 1.32vw, 21px);
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: .01em;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -862,10 +923,10 @@ html[data-rhine='dark'] .rhine-stage__grain {
   }
   > span {
     flex: none;
-    font-size: 8px;
+    font-size: 8.5px;
     font-weight: 600;
-    letter-spacing: .15em;
-    color: var(--rhine-muted);
+    letter-spacing: .16em;
+    color: rgba(var(--rhine-ink-rgb), .42);
     white-space: nowrap;
   }
 }
@@ -873,11 +934,11 @@ html[data-rhine='dark'] .rhine-stage__grain {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-top: 6px;
-  font-size: clamp(9.5px, .82vw, 11.5px);
+  margin-top: 5px;
+  font-size: clamp(9.5px, .78vw, 11px);
   font-weight: 500;
-  letter-spacing: .05em;
-  color: var(--rhine-muted);
+  letter-spacing: .04em;
+  color: rgba(var(--rhine-ink-rgb), .58);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -889,26 +950,32 @@ html[data-rhine='dark'] .rhine-stage__grain {
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin-top: 15px;
-  min-width: 178px;
-  padding: 9px 12px 9px 14px;
-  border: 1px solid rgba(var(--rhine-ink-rgb), .32);
-  background: rgba(var(--rhine-paper-rgb), .2);
+  gap: 36px;
+  margin-top: 22px;
+  padding: 5px 0 6px;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: transparent;
   color: var(--rhine-ink);
   font-family: inherit;
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-weight: 700;
-  letter-spacing: .17em;
+  letter-spacing: .16em;
   line-height: 1;
   cursor: pointer;
-  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
-  i { font-style: normal; font-size: 13px; line-height: 1; letter-spacing: 0; }
+  transition: color 180ms ease, border-color 180ms ease;
+  i {
+    font-style: normal;
+    font-size: 16px;
+    font-weight: 400;
+    line-height: 1;
+    letter-spacing: 0;
+    transition: transform 220ms cubic-bezier(.22, 1, .36, 1);
+  }
   &:hover {
-    background: var(--rhine-ink);
-    border-color: var(--rhine-ink);
-    color: var(--rhine-paper);
+    color: var(--rhine-accent);
+    border-bottom-color: rgba(var(--rhine-ink-rgb), .45);
+    i { transform: translateX(7px); }
   }
 }
 @keyframes rhineCalloutRoll {
@@ -920,12 +987,12 @@ html[data-rhine='dark'] .rhine-stage__grain {
 .rhine-stage__bottom {
   position: absolute;
   z-index: 4;
-  left: 30px;
-  right: 28px;
-  bottom: 28px;
+  left: 34px;
+  right: 32px;
+  bottom: 22px;
   display: flex;
   align-items: flex-end;
-  gap: clamp(16px, 3.1vw, 58px);
+  gap: clamp(18px, 3vw, 56px);
   pointer-events: none;
   transition: opacity 180ms ease;
 }
@@ -954,7 +1021,7 @@ html[data-rhine='dark'] .rhine-stage__grain {
 .rhine-stage__counter-main {
   display: inline-flex;
   align-items: baseline;
-  font-size: clamp(42px, 4.3vw, 66px);
+  font-size: clamp(42px, 4.3vw, 62px);
   font-weight: 700;
   letter-spacing: 0;
   line-height: .82;
@@ -964,10 +1031,10 @@ html[data-rhine='dark'] .rhine-stage__grain {
   font-size: clamp(16px, 1.4vw, 22px);
   font-weight: 500;
   letter-spacing: .04em;
-  color: var(--rhine-ink);
+  color: var(--rhine-muted);
 }
 .rhine-stage__foot-left {
-  margin-top: 16px;
+  margin-top: 18px;
   font-size: clamp(7.5px, .64vw, 9px);
   font-weight: 600;
   letter-spacing: .13em;
@@ -976,12 +1043,25 @@ html[data-rhine='dark'] .rhine-stage__grain {
   i { font-style: normal; color: var(--rhine-ink); margin-right: 4px; }
 }
 
+.rhine-stage__center {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 14px;
+}
+.rhine-stage__center-row {
+  display: flex;
+  align-items: flex-end;
+  gap: clamp(18px, 3.6vw, 72px);
+}
 .rhine-stage__ticks {
   flex: none;
   display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  margin-bottom: 23px;
+  align-items: center;
+  gap: 10px;
   pointer-events: auto;
 }
 .rhine-ticknav,
@@ -990,83 +1070,68 @@ html[data-rhine='dark'] .rhine-stage__grain {
   border: 0;
   background: transparent;
   color: var(--rhine-ink);
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   padding: 0;
   font-family: inherit;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 500;
   line-height: 1;
   cursor: pointer;
   transition: color 160ms ease, transform 160ms ease;
   &:hover { color: var(--rhine-accent); transform: translateY(-1px); }
 }
-.rhine-ticknav { margin-bottom: 6px; }
 .rhine-stage__tickbar {
   display: flex;
-  align-items: flex-end;
-  gap: clamp(4px, .5vw, 8px);
-  height: 52px;
+  align-items: center;
+  gap: clamp(6px, .6vw, 10px);
+  height: 36px;
 }
 .rhine-stage__tick {
   appearance: none;
   border: 0;
   padding: 0;
-  width: 13px;
+  width: 11px;
   height: 100%;
   background: transparent;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: flex-end;
-  gap: 5px;
+  justify-content: center;
   cursor: pointer;
-  color: var(--rhine-muted);
-  font-family: inherit;
   i {
     display: block;
     width: 1.5px;
-    height: 15px;
+    height: 10px;
     background: var(--rhine-ink);
-    opacity: .48;
-    transition: height 400ms cubic-bezier(.16, 1, .3, 1), width 400ms cubic-bezier(.16, 1, .3, 1), opacity 260ms ease, background-color 260ms ease;
+    opacity: .42;
+    transition: height 360ms cubic-bezier(.16, 1, .3, 1), width 360ms cubic-bezier(.16, 1, .3, 1), opacity 220ms ease, background-color 220ms ease;
   }
-  span {
-    font-size: 7.5px;
-    font-weight: 600;
-    letter-spacing: .04em;
-    line-height: 1;
-    opacity: .62;
-    transition: opacity 260ms ease;
-  }
-  &:hover i { height: 25px; opacity: .8; }
+  &:hover i { height: 20px; opacity: .78; }
   &.is-active i {
-    height: 37px;
-    width: 2.5px;
+    height: 30px;
+    width: 2px;
     opacity: 1;
-    background: var(--rhine-accent);
+    background: var(--rhine-ink);
   }
-  &.is-active span { opacity: 1; color: var(--rhine-ink); }
 }
 
 .rhine-stage__column {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 9px;
-  margin-bottom: 20px;
+  gap: 10px;
   pointer-events: auto;
 }
 .rhine-stage__column-copy {
   min-width: 112px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
 }
 .rhine-stage__column-name {
-  font-size: clamp(12.5px, 1.15vw, 17px);
-  font-weight: 700;
-  letter-spacing: .055em;
+  font-size: clamp(12.5px, 1.15vw, 16px);
+  font-weight: 600;
+  letter-spacing: .045em;
   color: var(--rhine-ink);
   white-space: nowrap;
   display: flex;
@@ -1089,111 +1154,104 @@ html[data-rhine='dark'] .rhine-stage__grain {
 .rhine-stage__meta {
   margin-left: auto;
   flex: none;
-  width: min(286px, 27vw);
+  max-width: min(320px, 28vw);
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 8px;
+  gap: 9px;
   pointer-events: auto;
-}
-.rhine-stage__powered {
-  font-size: clamp(8.5px, .76vw, 10.5px);
-  font-weight: 700;
-  letter-spacing: .14em;
-  color: var(--rhine-ink);
-  white-space: nowrap;
-  i { font-style: normal; color: var(--rhine-accent); margin-left: 3px; }
 }
 .rhine-stage__now {
   appearance: none;
-  border: 1px solid rgba(var(--rhine-ink-rgb), .2);
-  background: rgba(var(--rhine-paper-rgb), .3);
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: transparent;
   color: var(--rhine-ink);
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 7px 9px;
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 180ms ease, background-color 180ms ease, opacity 180ms ease;
-  &:hover:not(:disabled) {
-    border-color: var(--rhine-ink);
-    background: rgba(var(--rhine-paper-rgb), .56);
-  }
-  &:disabled { opacity: .55; cursor: default; }
-}
-.rhine-stage__now-art {
-  flex: none;
-  width: 32px;
-  height: 32px;
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  background: rgba(var(--rhine-ink-rgb), .08);
-  border: 1px solid rgba(var(--rhine-ink-rgb), .15);
-  overflow: hidden;
-  img { width: 100%; height: 100%; object-fit: cover; display: block; filter: saturate(.8); }
-  i { font-style: normal; font-size: 13px; color: var(--rhine-muted); }
+  gap: 7px;
+  padding: 2px 0 3px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 180ms ease, color 180ms ease, opacity 180ms ease;
+  &:hover:not(:disabled) {
+    border-bottom-color: rgba(var(--rhine-ink-rgb), .42);
+    color: var(--rhine-accent);
+  }
+  &:disabled { opacity: .48; cursor: default; }
 }
-.rhine-stage__now-copy {
+.rhine-stage__now-dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(var(--rhine-ink-rgb), .35);
+  &.is-live { background: #a67d48; }
+}
+.rhine-stage__now-label {
+  flex: none;
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: .15em;
+  color: var(--rhine-muted);
+  white-space: nowrap;
+}
+.rhine-stage__now-name {
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  line-height: 1;
-  em {
-    font-style: normal;
-    font-size: 7.5px;
-    font-weight: 600;
-    letter-spacing: .14em;
-    color: var(--rhine-muted);
-    white-space: nowrap;
-  }
-  strong {
-    font-size: 10.5px;
-    font-weight: 700;
-    letter-spacing: .04em;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
+  max-width: 180px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: .03em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .rhine-stage__now-arrow {
-  margin-left: auto;
-  font-style: normal;
-  font-size: 12px;
-  color: var(--rhine-muted);
   flex: none;
+  font-style: normal;
+  font-size: 10.5px;
+  color: var(--rhine-muted);
+}
+.rhine-stage__powered {
+  font-size: clamp(9.5px, .92vw, 13px);
+  font-weight: 400;
+  letter-spacing: .09em;
+  color: var(--rhine-ink);
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  b { font-weight: 750; }
+  i {
+    display: inline-block;
+    width: 18px;
+    height: 4px;
+    background: var(--rhine-ink);
+    margin-left: 6px;
+  }
 }
 .rhine-stage__foot-right {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 5px;
+  gap: 6px;
   font-size: clamp(7.5px, .64vw, 9px);
   font-weight: 500;
   letter-spacing: .11em;
   color: var(--rhine-muted);
   white-space: nowrap;
-  width: 100%;
-  overflow: hidden;
+  margin-top: 6px;
 }
 .rhine-stage__hints {
-  position: absolute;
-  z-index: 4;
-  left: 50%;
-  bottom: 7px;
-  transform: translateX(-50%);
-  font-size: clamp(7.5px, .65vw, 9px);
+  font-size: clamp(7.5px, .64vw, 9px);
   font-weight: 500;
-  letter-spacing: .15em;
+  letter-spacing: .14em;
   color: var(--rhine-muted);
-  opacity: .78;
+  opacity: .76;
   white-space: nowrap;
   pointer-events: none;
-  transition: opacity 180ms ease;
+  line-height: 1.2;
 }
 
 /* ---------- 2D fallback grid ---------- */
@@ -1292,9 +1350,8 @@ html[data-rhine='dark'] .rhine-stage__grain {
 /* ---------- compact desktop / 828×540 ---------- */
 @media (max-width: 1040px) {
   .rhine-stage__top { top: 14px; left: 18px; right: 12px; }
-  .rhine-stage__brand strong { font-size: 22px; }
-  .rhine-stage__brand span { font-size: 8.5px; }
-  .rhine-stage__brand em { font-size: 11px; b { font-size: 25px; } }
+  .rhine-stage__brand { width: 146px; height: 62px; }
+  .rhine-stage__brand-inner { transform: scale(.54); }
   .rhine-stage__tools { gap: 7px; }
   .rhine-stage__tool span { display: none; }
   .rhine-stage__tool--icon .rhine-stage__tool-label { display: none; }
@@ -1302,30 +1359,32 @@ html[data-rhine='dark'] .rhine-stage__grain {
   .rhine-stage__tool { font-size: 10px; gap: 4px; }
   .rhine-stage__glyph { font-size: 14px; }
 
-  .rhine-stage__callout { width: 270px; }
-  .rhine-stage__callout-file strong { font-size: 22px; }
-  .rhine-stage__callout-title h2 { font-size: 18px; }
-  .rhine-stage__callout-sub { font-size: 9.5px; }
+  .rhine-stage__callout { width: 280px; padding: 12px 14px; }
+  .rhine-stage__callout-file { font-size: 17px; }
+  .rhine-stage__callout-title { margin-top: 12px; gap: 10px; h2 { font-size: 14px; } }
+  .rhine-stage__callout-sub { font-size: 9px; }
+  .rhine-stage__access { margin-top: 14px; gap: 22px; font-size: 9.5px; }
 
-  .rhine-stage__bottom { left: 18px; right: 16px; bottom: 26px; gap: 13px; }
-  .rhine-stage__counter-main { font-size: 40px; }
-  .rhine-stage__counter-total { font-size: 15px; }
-  .rhine-stage__ticks { gap: 5px; margin-bottom: 20px; }
-  .rhine-stage__tickbar { gap: 3px; height: 46px; }
-  .rhine-stage__tick { width: 10px; }
-  .rhine-ticknav, .rhine-colnav { width: 20px; height: 22px; font-size: 12px; }
-  .rhine-stage__column { gap: 5px; margin-bottom: 17px; }
-  .rhine-stage__column-copy { min-width: 96px; gap: 5px; }
-  .rhine-stage__column-name { font-size: 12px; em { display: none; } }
-  .rhine-stage__meta { width: 184px; gap: 6px; }
-  .rhine-stage__powered { font-size: 8px; letter-spacing: .1em; }
-  .rhine-stage__now { padding: 5px 6px; gap: 6px; }
-  .rhine-stage__now-art { width: 26px; height: 26px; }
-  .rhine-stage__now-copy em { font-size: 6.5px; }
-  .rhine-stage__now-copy strong { font-size: 9px; }
-  .rhine-stage__foot-right { font-size: 7px; gap: 4px; }
-  .rhine-stage__hints { font-size: 7px; letter-spacing: .09em; bottom: 6px; }
+  .rhine-stage__bottom { left: 18px; right: 16px; bottom: 18px; gap: 12px; }
+  .rhine-stage__select { min-width: 98px; }
+  .rhine-stage__counter-main { font-size: 38px; }
+  .rhine-stage__counter-total { font-size: 14px; }
   .rhine-stage__foot-left { margin-top: 10px; font-size: 7px; }
+  .rhine-stage__center { gap: 9px; }
+  .rhine-stage__center-row { gap: 12px; }
+  .rhine-stage__ticks { gap: 4px; }
+  .rhine-stage__tickbar { gap: 4px; height: 28px; }
+  .rhine-stage__tick { width: 8px; }
+  .rhine-ticknav, .rhine-colnav { width: 20px; height: 22px; font-size: 12px; }
+  .rhine-stage__column { gap: 4px; }
+  .rhine-stage__column-copy { min-width: 78px; gap: 4px; }
+  .rhine-stage__column-name { font-size: 11.5px; em { display: none; } }
+  .rhine-stage__hints { font-size: 6.8px; letter-spacing: .07em; }
+  .rhine-stage__meta { max-width: 190px; gap: 5px; }
+  .rhine-stage__now-label { display: none; }
+  .rhine-stage__now-name { max-width: 130px; font-size: 9.5px; }
+  .rhine-stage__powered { font-size: 8.5px; letter-spacing: .06em; i { width: 12px; height: 3px; margin-left: 3px; } }
+  .rhine-stage__foot-right { font-size: 6.8px; gap: 4px; margin-top: 2px; }
   .rhine-stage__fallback { max-height: calc(100% - 200px); padding: 14px; }
 }
 </style>
