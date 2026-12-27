@@ -11,6 +11,7 @@ import {
   type DecryptionFrame,
 } from './decryption'
 import { drawArchiveLabel, drawCoverSubstrate, loadCover, type ArchiveTrackInfo } from './label'
+import { ArchiveDrag, ArchivePlaneMomentum, type DragPosition, type DragProjection } from './archiveDrag'
 import { emitStageAnchor, type DetailOverlayRefs } from '../stageBridge'
 
 // -----------------------------------------------------------------------------
@@ -53,10 +54,15 @@ const OVERVIEW_DIR = new THREE.Vector3(
 const DETAIL_DIR = new THREE.Vector3(-0.277, 0.238, 0.931).normalize()
 const OVERVIEW_FOV_INIT = THREE.MathUtils.radToDeg(2 * Math.atan(OVERVIEW_SPAN / (2 * OVERVIEW_DISTANCE)))
 const FOCUS_RATE = 4.2
-const RAIL_RATE = 5.8
+const RISE_RATE = 7.6
+const OUTGOING_DROP_RATE = 4.5
+const RAIL_RATE = 3.7
+const SHOULDER_RATE = 5.0
+const LANE_FOCUS_RATE = 4.0
 const DETAIL_LERP_RATE = 5
 const ALIGNMENT_EPSILON = 0.008
 const LABEL_Z = 0.255
+const HOVER_LIFT_HEIGHT = 0.28
 
 /** Structural shell surfaces retained in the tightly packed looping array. */
 const ARRAY_SHELL_SURFACES = new Set([
@@ -99,6 +105,18 @@ interface SelectionPulse {
   row: number
   time: number
 }
+
+interface OutgoingCard {
+  group: THREE.Group
+  lane: number
+  row: number
+  lift: ScalarSpring
+  labelTexture: THREE.CanvasTexture | null
+  coverTexture: THREE.CanvasTexture | null
+  disposableMaterials: THREE.Material[]
+}
+
+const cellKey = (lane: number, row: number) => `${lane}:${row}`
 
 interface ScalarSpring { value: number, velocity: number }
 
@@ -355,17 +373,32 @@ export class RhineUnifiedStage {
   private overlayViewW = 0
   private overlayViewH = 0
 
-  // Rail & lift state ---------------------------------------------------------
+  // Rail, shoulder & lift state (ported from RhineLabUI `scene.ts`) ---------
   private readonly selLane: ScalarSpring
   private readonly selRow: ScalarSpring
+  private readonly shoulder: ScalarSpring
+  private readonly laneFocus: ScalarSpring
   private targetLane: number
   private targetRow: number
   private readonly lift: ScalarSpring = { value: REVEAL_LIFT, velocity: 0 }
   private readonly detail: ScalarSpring = { value: 0, velocity: 0 }
   private readonly idleGain: ScalarSpring = { value: 0, velocity: 0 }
+  private outgoing: OutgoingCard[] = []
   private pulses: SelectionPulse[] = []
+  private pendingPulse: ArchiveCell | null = null
   private lastInteraction = 0
   private returnHolding = false
+
+  // Overview hover & free plane drag + momentum -----------------------------
+  private hoverCell: ArchiveCell | null = null
+  private readonly hoverLifts = new Map<string, number>()
+  private readonly archiveDrag = new ArchiveDrag()
+  private dragTrack: DragPosition | null = null
+  private startTrack: DragPosition = { lane: 0, row: 0 }
+  private archiveMomentum: { motion: ArchivePlaneMomentum, time: number } | null = null
+  private holdingArchive = false
+  private navigatingDrag = false
+  private archivePointerId: number | null = null
 
   // Detail drag rotation ------------------------------------------------------
   private readonly yaw: ScalarSpring = { value: 0, velocity: 0 }
@@ -444,6 +477,8 @@ export class RhineUnifiedStage {
     this.targetRow = initRow
     this.selLane = { value: initLane, velocity: 0 }
     this.selRow = { value: initRow, velocity: 0 }
+    this.shoulder = { value: initRow, velocity: 0 }
+    this.laneFocus = { value: initLane, velocity: 0 }
 
     this.themeTarget = options.theme === 'dark' ? 1 : 0
     this.themeCurrent = this.themeTarget
@@ -762,6 +797,9 @@ export class RhineUnifiedStage {
     this.lastInteraction = this.simTime
     this.idleGain.velocity = 0
     if (mode === 'detail') {
+      this.cancelArchivePointer()
+      this.pendingPulse = null
+      this.setHoverCell(null)
       this.mode = 'detail'
       this.returnHolding = false
       this.targetYaw = 0
@@ -806,17 +844,116 @@ export class RhineUnifiedStage {
     const rowNorm = wrapIndex(row, CONTENT_ROWS)
     const nextLane = nearestOccurrence(laneNorm, this.targetLane, CONTENT_LANES)
     const nextRow = nearestOccurrence(rowNorm, this.targetRow, CONTENT_ROWS)
+    this.commitSelectionCell(nextLane, nextRow)
+  }
+
+  /** Selects a specific physical (unwrapped) cell — used by drag/pick so travel never jumps across periods. */
+  private commitSelectionCell(nextLane: number, nextRow: number) {
     if (nextLane === this.targetLane && nextRow === this.targetRow) return
+    const prevLane = this.targetLane
+    const prevRow = this.targetRow
+
+    // Spawn an outgoing clone of the previous hero card so it smoothly drops back into its slot.
+    if (this.mode === 'overview' && this.loaded && this.lift.value > 0.004) {
+      this.spawnOutgoing(prevLane, prevRow, { ...this.lift })
+      this.lift.value = 0
+      this.lift.velocity = 0
+    }
+
     this.targetLane = nextLane
     this.targetRow = nextRow
     this.lastInteraction = this.simTime
     this.idleGain.velocity = 0
-    this.pulses.push({ lane: nextLane, row: nextRow, time: this.simTime })
-    if (this.pulses.length > 8) this.pulses.shift()
+
+    // If the user quickly clicked back onto a card that is still lowering, re-adopt it seamlessly.
+    const returningIdx = this.outgoing.findIndex(o => o.lane === nextLane && o.row === nextRow)
+    if (returningIdx >= 0) {
+      const card = this.outgoing[returningIdx]
+      this.lift.value = card.lift.value
+      this.lift.velocity = card.lift.velocity
+      this.disposeOutgoing(card)
+      this.outgoing.splice(returningIdx, 1)
+    }
+
+    if (this.mode === 'overview') {
+      this.pendingPulse = { lane: nextLane, row: nextRow }
+    } else {
+      this.emitPulse(nextLane, nextRow)
+    }
     this.writeStats()
   }
 
+  private emitPulse(lane: number, row: number) {
+    this.pulses.push({ lane, row, time: this.simTime })
+    if (this.pulses.length > 6) this.pulses.shift()
+  }
+
+  private spawnOutgoing(lane: number, row: number, lift: ScalarSpring) {
+    // Keep active outgoing clones bounded for smooth rapid clicking / fast dragging.
+    while (this.outgoing.length >= 6) {
+      const oldest = this.outgoing.shift()
+      if (oldest) this.disposeOutgoing(oldest)
+    }
+    const group = this.hero.clone(true)
+    const disposableMaterials: THREE.Material[] = []
+    let labelTexture: THREE.CanvasTexture | null = null
+    let coverTexture: THREE.CanvasTexture | null = null
+
+    group.traverse((obj) => {
+      const mesh = obj as THREE.Mesh
+      if (!(mesh as unknown as { isMesh?: boolean }).isMesh) return
+      if (mesh.name === 'RhineHeroLabelPlane' && this.labelCanvas) {
+        const c = document.createElement('canvas')
+        c.width = this.labelCanvas.width
+        c.height = this.labelCanvas.height
+        c.getContext('2d')?.drawImage(this.labelCanvas, 0, 0)
+        labelTexture = new THREE.CanvasTexture(c)
+        labelTexture.colorSpace = THREE.SRGBColorSpace
+        const mat = new THREE.MeshBasicMaterial({
+          map: labelTexture,
+          transparent: true,
+          depthWrite: false,
+          toneMapped: false,
+        })
+        mesh.material = mat
+        disposableMaterials.push(mat)
+      } else if (mesh.name === 'RhineHeroCoverSubstrate' && this.heroCanvas) {
+        const c = document.createElement('canvas')
+        c.width = this.heroCanvas.width
+        c.height = this.heroCanvas.height
+        c.getContext('2d')?.drawImage(this.heroCanvas, 0, 0)
+        coverTexture = new THREE.CanvasTexture(c)
+        coverTexture.colorSpace = THREE.SRGBColorSpace
+        const mat = new THREE.MeshStandardMaterial({
+          map: coverTexture,
+          color: this.coverMaterial?.color.clone() ?? new THREE.Color('#ffffff'),
+          roughness: 0.9,
+          metalness: 0,
+          side: THREE.FrontSide,
+        })
+        mesh.material = mat
+        disposableMaterials.push(mat)
+      }
+    })
+
+    this.scene.add(group)
+    this.outgoing.push({ group, lane, row, lift, labelTexture, coverTexture, disposableMaterials })
+  }
+
+  private disposeOutgoing(card: OutgoingCard) {
+    this.scene.remove(card.group)
+    card.labelTexture?.dispose()
+    card.coverTexture?.dispose()
+    for (const mat of card.disposableMaterials) mat.dispose()
+  }
+
+  private clearOutgoing() {
+    for (const card of this.outgoing) this.disposeOutgoing(card)
+    this.outgoing = []
+  }
+
   private rebaseCoordinates() {
+    if (this.holdingArchive || this.archiveMomentum) return
     const shiftLane = Math.abs(this.targetLane) > 2048
       ? Math.round((this.targetLane - 2) / CONTENT_LANES) * CONTENT_LANES
       : 0
@@ -828,9 +965,21 @@ export class RhineUnifiedStage {
     this.targetRow -= shiftRow
     this.selLane.value -= shiftLane
     this.selRow.value -= shiftRow
+    this.laneFocus.value -= shiftLane
+    this.shoulder.value -= shiftRow
+    this.hoverCell = null
+    this.hoverLifts.clear()
+    for (const card of this.outgoing) {
+      card.lane -= shiftLane
+      card.row -= shiftRow
+    }
     for (const pulse of this.pulses) {
       pulse.lane -= shiftLane
       pulse.row -= shiftRow
+    }
+    if (this.pendingPulse) {
+      this.pendingPulse.lane -= shiftLane
+      this.pendingPulse.row -= shiftRow
     }
   }
 
@@ -918,8 +1067,36 @@ export class RhineUnifiedStage {
     } else this.themeCurrent = this.themeTarget
     this.applyTheme(this.themeCurrent)
 
+    // Active momentum coasting after dragging the overview archive plane ------
+    const momentum = this.mode === 'overview' && !reduced ? this.archiveMomentum : null
+    if (momentum) {
+      momentum.motion.step(Math.min(Math.max(now / 1000 - momentum.time, 0), 0.25))
+      momentum.time = now / 1000
+      this.navigatePlane(momentum.motion.value)
+      this.selLane.value = momentum.motion.lane.value
+      this.selRow.value = momentum.motion.row.value
+      this.selLane.velocity = momentum.motion.lane.velocity
+      this.selRow.velocity = momentum.motion.row.velocity
+      this.lastInteraction = this.simTime
+      if (momentum.motion.phase === 'idle') {
+        this.archiveMomentum = null
+        this.dragTrack = null
+      }
+    }
+
+    // Hover lifts -------------------------------------------------------------
+    const hoverKey = this.mode === 'overview' && this.hoverCell ? cellKey(this.hoverCell.lane, this.hoverCell.row) : null
+    if (hoverKey && !this.hoverLifts.has(hoverKey)) this.hoverLifts.set(hoverKey, 0)
+    for (const [key, value] of this.hoverLifts) {
+      const target = key === hoverKey ? HOVER_LIFT_HEIGHT : 0
+      const next = reduced ? target : THREE.MathUtils.lerp(value, target, 1 - Math.exp(-dt * 14))
+      if (target === 0 && next < 0.0005) this.hoverLifts.delete(key)
+      else this.hoverLifts.set(key, next)
+    }
+
     // Idle breathing gate -----------------------------------------------------
-    const idleTarget = this.mode === 'overview' && !reduced && this.simTime - this.lastInteraction > 2.5 ? 1 : 0
+    const aligningCopy = this.outgoing.length > 0
+    const idleTarget = this.mode === 'overview' && !reduced && !aligningCopy && !this.holdingArchive && !this.archiveMomentum && this.simTime - this.lastInteraction > 2.5 ? 1 : 0
     if (reduced) {
       this.idleGain.value = 0
       this.idleGain.velocity = 0
@@ -927,23 +1104,39 @@ export class RhineUnifiedStage {
       damp(this.idleGain, idleTarget, 1.4, dt)
     }
 
-    // Rails -------------------------------------------------------------------
+    // Rails, shoulder & laneFocus (RhineLabUI damped rates) -------------------
     if (reduced) {
-      this.selLane.value = this.targetLane
-      this.selLane.velocity = 0
-      this.selRow.value = this.targetRow
-      this.selRow.velocity = 0
-    } else {
-      damp(this.selLane, this.targetLane, RAIL_RATE, dt)
-      damp(this.selRow, this.targetRow, RAIL_RATE, dt)
-      if (Math.abs(this.selLane.value - this.targetLane) < 0.0002 && Math.abs(this.selLane.velocity) < 0.001) {
+      this.shoulder.value = this.targetRow
+      this.shoulder.velocity = 0
+      this.laneFocus.value = this.targetLane
+      this.laneFocus.velocity = 0
+      if (!this.holdingArchive && !momentum) {
         this.selLane.value = this.targetLane
         this.selLane.velocity = 0
-      }
-      if (Math.abs(this.selRow.value - this.targetRow) < 0.0002 && Math.abs(this.selRow.velocity) < 0.001) {
         this.selRow.value = this.targetRow
         this.selRow.velocity = 0
       }
+    } else {
+      damp(this.shoulder, this.targetRow, SHOULDER_RATE, dt)
+      damp(this.laneFocus, this.targetLane, LANE_FOCUS_RATE, dt)
+      if (!this.holdingArchive && !momentum) {
+        damp(this.selLane, this.targetLane, RAIL_RATE, dt)
+        damp(this.selRow, this.targetRow, RAIL_RATE, dt)
+        if (Math.abs(this.selLane.value - this.targetLane) < 0.0002 && Math.abs(this.selLane.velocity) < 0.001) {
+          this.selLane.value = this.targetLane
+          this.selLane.velocity = 0
+        }
+        if (Math.abs(this.selRow.value - this.targetRow) < 0.0002 && Math.abs(this.selRow.velocity) < 0.001) {
+          this.selRow.value = this.targetRow
+          this.selRow.velocity = 0
+        }
+      }
+    }
+    if (this.dragTrack && !momentum) {
+      this.selLane.value = this.dragTrack.lane
+      this.selRow.value = this.dragTrack.row
+      this.selLane.velocity = 0
+      this.selRow.velocity = 0
     }
     // Prune finished pulses & rebase coordinates before float drift
     if (this.pulses.length) this.pulses = this.pulses.filter(p => this.simTime - p.time <= 3.2)
@@ -1004,7 +1197,7 @@ export class RhineUnifiedStage {
       this.lift.value = liftTarget
       this.lift.velocity = 0
     } else {
-      const liftRate = this.returnHolding ? 24 : FOCUS_RATE
+      const liftRate = this.returnHolding ? 24 : (this.mode === 'overview' && this.lift.value < REVEAL_LIFT ? RISE_RATE : FOCUS_RATE)
       damp(this.lift, liftTarget, liftRate, dt)
       if (Math.abs(this.lift.value - liftTarget) < 0.0006 && Math.abs(this.lift.velocity) < 0.002) {
         this.lift.value = liftTarget
@@ -1029,19 +1222,56 @@ export class RhineUnifiedStage {
       if (Math.abs(this.detail.value - detailTarget) < 0.0004) this.detail.value = detailTarget
     }
 
-    // Hero & array transforms ---------------------------------------------------
+    // Hero, outgoing clones & array transforms ----------------------------------
     const fieldHero = this.computeField(this.targetLane, this.targetRow)
     const heroX = (this.targetLane - this.selLane.value) * COLUMN_SPACING
     const heroZ = (this.targetRow - this.selRow.value) * ROW_SPACING
+    const heroHover = this.hoverLifts.get(cellKey(this.targetLane, this.targetRow)) ?? 0
     const heroSlope = this.computeField(this.targetLane, this.targetRow + 0.5) - this.computeField(this.targetLane, this.targetRow - 0.5)
     const dProgress = smooth(clamp01(this.detail.value))
     const heroLiftNorm = smooth(clamp01(this.lift.value / REVEAL_LIFT))
-    this.hero.position.set(heroX, FLOOR_Y + fieldHero + this.lift.value, heroZ)
+    const heroY = FLOOR_Y + fieldHero + this.lift.value + heroHover
+    this.hero.position.set(heroX, heroY, heroZ)
     this.hero.rotation.set(
       this.pitch.value * 0.55 + heroSlope * 0.024 * (1 - dProgress) * (1 - heroLiftNorm),
       this.yaw.value,
       0,
     )
+
+    // Update outgoing lowering cards (smooth return into the array).
+    for (let i = this.outgoing.length - 1; i >= 0; i--) {
+      const card = this.outgoing[i]
+      if (reduced) {
+        card.lift.value = 0
+        card.lift.velocity = 0
+      } else {
+        damp(card.lift, 0, OUTGOING_DROP_RATE, dt)
+      }
+      const ox = (card.lane - this.selLane.value) * COLUMN_SPACING
+      const oz = (card.row - this.selRow.value) * ROW_SPACING
+      const baseY = FLOOR_Y + this.computeField(card.lane, card.row)
+      const hover = this.hoverLifts.get(cellKey(card.lane, card.row)) ?? 0
+      const slope = this.computeField(card.lane, card.row + 0.5) - this.computeField(card.lane, card.row - 0.5)
+      const q = smooth(clamp01(card.lift.value / REVEAL_LIFT))
+      card.group.position.set(ox, baseY + card.lift.value + hover, oz)
+      card.group.rotation.set(slope * 0.024 * (1 - dProgress) * (1 - q), 0, 0)
+      if (card.lift.value < 0.002) {
+        this.disposeOutgoing(card)
+        this.outgoing.splice(i, 1)
+      }
+    }
+
+    // Trigger outward selection wave once the new hero rises clear of neighbors.
+    if (this.pendingPulse && this.mode === 'overview') {
+      const clear = this.outgoing.every(
+        old => old.lane !== this.targetLane || Math.abs(old.row - this.targetRow) > 4 || old.group.position.y + 0.015 < heroY,
+      )
+      if (this.lift.value >= 0.32 && clear) {
+        if (!reduced) this.emitPulse(this.pendingPulse.lane, this.pendingPulse.row)
+        this.pendingPulse = null
+      }
+    }
+
     const arrayLower = smooth(clamp01((this.detail.value - 0.38) / 0.62))
     this.arrayGroup.position.y = -arrayLower * 9.5
     this.arrayGroup.visible = this.mode === 'overview' || this.detail.value < 0.985
@@ -1102,8 +1332,8 @@ export class RhineUnifiedStage {
   }
 
   private computeField(laneOcc: number, rowOcc: number) {
-    const dr = rowOcc - this.selRow.value
-    const dl = laneOcc - this.selLane.value
+    const dr = rowOcc - this.shoulder.value
+    const dl = laneOcc - this.laneFocus.value
     let height = settlingWave(dr, 26.56) * columnStrength(dl, 0)
     if (this.pulses.length) {
       let ripple = 0
@@ -1122,6 +1352,9 @@ export class RhineUnifiedStage {
     if (!this.arrayMeshes.length) return
     const d = smooth(clamp01(this.detail.value))
     const arrayYOffset = this.arrayGroup.position.y
+    const hidden = new Set<string>()
+    hidden.add(cellKey(this.targetLane, this.targetRow))
+    for (const card of this.outgoing) hidden.add(cellKey(card.lane, card.row))
     const candidates = this.visibility.collect(
       this.camera,
       this.lastFogFar,
@@ -1133,11 +1366,13 @@ export class RhineUnifiedStage {
     this.drawCoverage.update(this.camera)
     this.drawnCells = []
     for (const cell of candidates) {
-      // Eliminate hero ghosting: only the standalone hero double-ring cassette renders at (targetLane, targetRow).
-      if (cell.lane === this.targetLane && cell.row === this.targetRow) continue
+      // Eliminate hero & outgoing ghosting: only standalone meshes render at those slots.
+      const key = cellKey(cell.lane, cell.row)
+      if (hidden.has(key)) continue
       const x = (cell.lane - this.selLane.value) * COLUMN_SPACING
       const z = (cell.row - this.selRow.value) * ROW_SPACING
-      const y = FLOOR_Y + this.computeField(cell.lane, cell.row)
+      const hover = this.hoverLifts.get(key) ?? 0
+      const y = FLOOR_Y + this.computeField(cell.lane, cell.row) + hover
       if (!this.drawCoverage.contains(x, y + arrayYOffset, z)) continue
       const slope = this.computeField(cell.lane, cell.row + 0.5) - this.computeField(cell.lane, cell.row - 0.5)
       this.dummy.position.set(x, y, z)
@@ -1333,8 +1568,66 @@ export class RhineUnifiedStage {
   }
 
   // ---------------------------------------------------------------------------
-  // Pointer interaction
+  // Pointer interaction (overview drag/momentum + hover lift + click; detail orbit)
   // ---------------------------------------------------------------------------
+
+  private dragProjection(): DragProjection {
+    this.hero.updateMatrixWorld(true)
+    this.camera.updateMatrixWorld(true)
+    const center = this.heroCenter.clone()
+    const rect = this.renderer.domElement.getBoundingClientRect()
+    const project = (motion: THREE.Vector3) => {
+      const from = center.clone().addScaledVector(motion, -0.5).project(this.camera)
+      const to = center.clone().addScaledVector(motion, 0.5).project(this.camera)
+      return {
+        x: ((to.x - from.x) * rect.width) / 2,
+        y: (-(to.y - from.y) * rect.height) / 2,
+      }
+    }
+    // Positive navigation moves the array along -X (lanes) and -Z (rows).
+    return {
+      lane: project(new THREE.Vector3(-COLUMN_SPACING, 0, 0)),
+      row: project(new THREE.Vector3(0, 0, -ROW_SPACING)),
+    }
+  }
+
+  private navigatePlane(position: DragPosition) {
+    const goalLane = Math.round(position.lane)
+    const goalRow = Math.round(position.row)
+    if (goalLane === this.targetLane && goalRow === this.targetRow) return
+    const fromLane = this.targetLane
+    const fromRow = this.targetRow
+    const steps = Math.min(24, Math.max(Math.abs(goalLane - fromLane), Math.abs(goalRow - fromRow)))
+    this.navigatingDrag = true
+    try {
+      for (let i = 1; i <= steps; i++) {
+        const nextLane = Math.round(fromLane + ((goalLane - fromLane) * i) / steps)
+        const nextRow = Math.round(fromRow + ((goalRow - fromRow) * i) / steps)
+        if (nextLane !== this.targetLane || nextRow !== this.targetRow) {
+          this.commitSelectionCell(nextLane, nextRow)
+          this.options.onSelectCell?.(wrapIndex(nextLane, CONTENT_LANES), wrapIndex(nextRow, CONTENT_ROWS))
+        }
+      }
+    } finally {
+      this.navigatingDrag = false
+    }
+  }
+
+  private setHoverCell(cell: ArchiveCell | null) {
+    if ((!cell && !this.hoverCell) || (cell && this.hoverCell && cell.lane === this.hoverCell.lane && cell.row === this.hoverCell.row)) {
+      return
+    }
+    this.hoverCell = cell ? { ...cell } : null
+  }
+
+  private cancelArchivePointer() {
+    this.holdingArchive = false
+    this.dragTrack = null
+    this.archiveMomentum = null
+    this.archivePointerId = null
+    this.setHoverCell(null)
+    if (this.mode === 'overview') this.renderer.domElement.style.cursor = 'grab'
+  }
 
   private onPointerDown(event: PointerEvent) {
     if (event.button !== 0) return
@@ -1356,6 +1649,18 @@ export class RhineUnifiedStage {
       this.lastInteraction = this.simTime
       this.renderer.domElement.setPointerCapture?.(event.pointerId)
       this.renderer.domElement.style.cursor = 'grabbing'
+      return
+    }
+    if (this.mode === 'overview' && this.loaded) {
+      this.archiveMomentum = null
+      this.holdingArchive = true
+      this.archivePointerId = event.pointerId
+      this.selLane.velocity = 0
+      this.selRow.velocity = 0
+      this.startTrack = { lane: this.selLane.value, row: this.selRow.value }
+      this.archiveDrag.start(event.clientX, event.clientY, this.dragProjection(), event.timeStamp)
+      this.setHoverCell(null)
+      this.renderer.domElement.setPointerCapture?.(event.pointerId)
     }
   }
 
@@ -1383,12 +1688,30 @@ export class RhineUnifiedStage {
       this.applyDrag(event.clientX, event.clientY)
       return
     }
+    if (this.holdingArchive && event.pointerId === this.archivePointerId) {
+      const coalesced = typeof event.getCoalescedEvents === 'function' ? event.getCoalescedEvents() : []
+      for (const sample of coalesced) this.archiveDrag.move(sample.clientX, sample.clientY, sample.timeStamp)
+      this.archiveDrag.move(event.clientX, event.clientY, event.timeStamp)
+      if (this.archiveDrag.moved) this.downMoved = true
+      if (!this.archiveDrag.active) return
+      this.lastInteraction = this.simTime
+      this.renderer.domElement.style.cursor = 'grabbing'
+      this.dragTrack = {
+        lane: this.startTrack.lane + this.archiveDrag.value.lane,
+        row: this.startTrack.row + this.archiveDrag.value.row,
+      }
+      this.selLane.value = this.dragTrack.lane
+      this.selRow.value = this.dragTrack.row
+      this.navigatePlane(this.dragTrack)
+      return
+    }
     if (this.mode !== 'overview' || !this.loaded) return
     const now = performance.now()
-    if (now - this.hoverClock < 70) return
+    if (now - this.hoverClock < 55) return
     this.hoverClock = now
-    const cell = this.pickCell(event.clientX, event.clientY)
-    this.renderer.domElement.style.cursor = cell ? 'pointer' : 'default'
+    const cell = this.pickPhysicalCell(event.clientX, event.clientY)
+    this.setHoverCell(cell)
+    this.renderer.domElement.style.cursor = cell ? 'pointer' : 'grab'
   }
 
   private onPointerUp(event: PointerEvent) {
@@ -1403,19 +1726,46 @@ export class RhineUnifiedStage {
       this.renderer.domElement.releasePointerCapture?.(event.pointerId)
       return
     }
+    if (this.holdingArchive && event.pointerId === this.archivePointerId) {
+      this.holdingArchive = false
+      this.archivePointerId = null
+      this.renderer.domElement.releasePointerCapture?.(event.pointerId)
+      this.archiveDrag.move(event.clientX, event.clientY, event.timeStamp)
+      if (this.archiveDrag.active) {
+        const velocity = this.archiveDrag.releaseVelocity(event.timeStamp, reducedMotion())
+        this.dragTrack = null
+        this.archiveMomentum = {
+          time: performance.now() / 1000,
+          motion: new ArchivePlaneMomentum(
+            { lane: this.selLane.value, row: this.selRow.value },
+            velocity,
+          ),
+        }
+        this.renderer.domElement.style.cursor = 'grab'
+        return
+      }
+      this.dragTrack = null
+      this.renderer.domElement.style.cursor = 'grab'
+    }
     if (this.mode !== 'overview' || !this.loaded) return
     const dx = event.clientX - this.downX
     const dy = event.clientY - this.downY
     if (this.downMoved || Math.hypot(dx, dy) > 7) return
-    const cell = this.pickCell(event.clientX, event.clientY)
-    if (!cell) return
-    const key = `${cell.lane}-${cell.row}`
+    const physical = this.pickPhysicalCell(event.clientX, event.clientY)
+    if (!physical) return
+    const laneNorm = wrapIndex(physical.lane, CONTENT_LANES)
+    const rowNorm = wrapIndex(physical.row, CONTENT_ROWS)
+    const key = `${physical.lane}-${physical.row}`
     const now = performance.now()
     const double = this.lastPickKey === key && now - this.lastPickTime < 420
     this.lastPickKey = key
     this.lastPickTime = now
-    if (double) this.options.onActivateCell?.(cell.lane, cell.row)
-    else this.options.onSelectCell?.(cell.lane, cell.row)
+    if (double) {
+      this.options.onActivateCell?.(laneNorm, rowNorm)
+    } else {
+      this.commitSelectionCell(physical.lane, physical.row)
+      this.options.onSelectCell?.(laneNorm, rowNorm)
+    }
   }
 
   private onPointerCancel(event: PointerEvent) {
@@ -1423,23 +1773,33 @@ export class RhineUnifiedStage {
       this.dragging = false
       this.renderer.domElement.style.cursor = 'grab'
     }
+    if (this.holdingArchive && event.pointerId === this.archivePointerId) {
+      this.cancelArchivePointer()
+    }
   }
 
-  private pickCell(clientX: number, clientY: number): { lane: number, row: number } | null {
+  private pickPhysicalCell(clientX: number, clientY: number): ArchiveCell | null {
     if (!this.loaded || !this.arrayMeshes.length) return null
     const rect = this.container.getBoundingClientRect()
     if (rect.width <= 0 || rect.height <= 0) return null
     this.pointerNdc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1)
     this.raycaster.setFromCamera(this.pointerNdc, this.camera)
-    const hits = this.raycaster.intersectObjects([...this.heroHitMeshes, this.arrayMeshes[0]], false)
+    const outgoingGroups = this.outgoing.map(o => o.group)
+    const hits = this.raycaster.intersectObjects([...this.heroHitMeshes, this.arrayMeshes[0], ...outgoingGroups], true)
     for (const hit of hits) {
       if (hit.object.userData.isHero) {
-        return { lane: wrapIndex(this.targetLane, CONTENT_LANES), row: wrapIndex(this.targetRow, CONTENT_ROWS) }
+        return { lane: this.targetLane, row: this.targetRow }
+      }
+      let obj: THREE.Object3D | null = hit.object
+      while (obj) {
+        const outCard = this.outgoing.find(o => o.group === obj)
+        if (outCard) return { lane: outCard.lane, row: outCard.row }
+        obj = obj.parent
       }
       const id = (hit as THREE.Intersection & { instanceId?: number }).instanceId
       if (id != null && id >= 0 && id < this.drawnCells.length) {
         const cell = this.drawnCells[id]
-        return { lane: wrapIndex(cell.lane, CONTENT_LANES), row: wrapIndex(cell.row, CONTENT_ROWS) }
+        return { lane: cell.lane, row: cell.row }
       }
     }
     return null
@@ -1506,6 +1866,9 @@ export class RhineUnifiedStage {
       yaw: Number(this.yaw.value.toFixed(3)),
       yawTarget: Number(this.targetYaw.toFixed(3)),
       returning: this.returnHolding,
+      outgoing: this.outgoing.length,
+      dragging: this.holdingArchive,
+      momentum: this.archiveMomentum?.motion.phase ?? 'idle',
     })
   }
 
@@ -1531,6 +1894,7 @@ export class RhineUnifiedStage {
     canvas.removeEventListener('pointerup', this.onPointerUpBound)
     canvas.removeEventListener('pointercancel', this.onPointerCancelBound)
 
+    this.clearOutgoing()
     this.geometrySet.forEach((geometry) => { geometry.dispose() })
     this.materialSet.forEach((material) => { material.dispose() })
     this.textureSet.forEach((texture) => { texture.dispose() })

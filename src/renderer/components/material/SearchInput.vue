@@ -203,8 +203,10 @@ export default {
 
 .container {
   position: relative;
+  z-index: 4;
   width: 35%;
   height: @height-toolbar * 0.52;
+  pointer-events: auto;
   -webkit-app-region: no-drag;
 }
 
@@ -212,6 +214,8 @@ export default {
   position: absolute;
   width: 100%;
   border-radius: @form-radius;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
   transition: box-shadow .4s ease, background-color @transition-normal;
   display: flex;
   flex-flow: column nowrap;

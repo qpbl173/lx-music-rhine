@@ -284,6 +284,8 @@ html[data-rhine='dark'] .rhine-drawer__scrim { background: rgba(0, 0, 0, .52); }
   align-self: stretch;
   gap: 2px;
   min-width: 0;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
 }
 .rhine-drawer__navbtn {
   appearance: none;
@@ -301,6 +303,8 @@ html[data-rhine='dark'] .rhine-drawer__scrim { background: rgba(0, 0, 0, .52); }
   letter-spacing: .12em;
   white-space: nowrap;
   cursor: pointer;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
   transition: color 160ms ease;
   em {
     font-style: normal;
