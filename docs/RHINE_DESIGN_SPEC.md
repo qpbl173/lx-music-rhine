@@ -1,0 +1,283 @@
+# RhineLabUI 设计规范与移植指南（RHINE_DESIGN_SPEC）
+
+> 来源：只读参考库 `RhineLabUI`（`main` 分支快照，`package.json` v0.1.0，`DESIGN.md` / `verification/*.md` / `src/*.ts|css` / `public/*`）。
+> 目标宿主：`lx-music-desktop` v2.12.7（Electron 43 + Vue 3 + Webpack 5）。
+> 本文所有数值均摘自参考库源码，标注了出处文件；「建议」段落是本项目为适配 LX 做出的取舍，不是 RhineLabUI 原文。
+
+---
+
+## 1. 设计语言总览
+
+「莱茵生命终端 / Analysis OS」= 工业研究档案终端：亮色像**暖灰纸面 + 墨色印刷**，暗色像**烟灰观测台 + 暖白字**；玻璃档案盒有磨砂（Frosted）与清晰（Clear）两态；所有信息以 1px 细线、刻度、等宽数字、全大写英文标签组织；交互以「成对反向」为主（解密线与磨砂前沿一明一暗、一进一出），强调可中断、可接续、不抖动。
+
+与原版 LX 的差异：原版偏「个人音乐播放器 / 圆角卡片 / 彩色主题」，Rhine 是「零圆角 / 单色 + 单一琥珀点缀 / 大量 1px 线 / 档案编号」的终端。**保持 LX 原有功能与信息架构不变，只替换视觉层与动效层。**
+
+---
+
+## 2. 配色 Token（亮 / 暗）
+
+源码：`src/theme-ui.ts`（`palette` 双列）、`src/theme.css`（`data-dark-surface` 下的 3D/环境变量）、`src/theme-material.ts`（暗色材质表面）、`src/archive-lighting.ts`（场景光照）。
+
+### 2.1 UI 语义色（连续插值，`paintTheme(amount)` 0 亮 → 1 暗）
+
+| Token | 亮色 | 暗色 | 用途 |
+|---|---|---|---|
+| `--theme-ink` | `#080a08` | `#e0e3dc` | 正文、标题、选中反色块的底色 |
+| `--theme-muted` | `#77756d` | `#a6b0b1` | 次要文字、说明、计数「/ 总数」 |
+| `--theme-line` | `#aaa59a` | `#536166` | 1px 边框、分割线、刻度默认色 |
+| `--theme-paper` | `#eae5e1` | `#11181b` | 页面底色、卡片底色 |
+| `--theme-panel` | `#edebe4` | `#202a2f` | 弹窗/设置面板底 |
+| `--theme-field` | `#e7e3d9` | `#2a363b` | 输入框/次级块底 |
+| `--theme-accent` | `#9b7247` | `#c5a16b` | 悬停、焦点、强调索引（暖棕/琥珀） |
+
+派生约定：
+- 同时输出 `--theme-{name}`（`rgb(r, g, b)`）与 `--theme-{name}-rgb`（`r, g, b`），便于 `rgba(var(--theme-line-rgb), .4)`。
+- 选中态 = **反色实心块**：`background: var(--theme-ink); color: var(--theme-paper)`（亮色下即黑底纸白字，暗色下即暖白底深字）。悬停态 = `color: var(--theme-accent)` 或极浅的 accent 背景（亮色 `#e4d5c1` 量级）。
+- 可用辅助色（少量）：授权/警示橙 `#ed821b`、暖铜 `#bb8850`、hover 刻度色 `#a27849`、启动白场径向 `#e7e7e1 → #e3e1dc → #e4dfdb`。
+- 亮色正文对比度：ink/paper ≈ 15:1；muted/paper ≈ 4.0:1（仅用于次要标签，不用于长正文）。
+
+### 2.2 3D 场景环境（与 UI 主题联动）
+
+| 项 | 亮色 | 暗色 |
+|---|---|---|
+| 背景 `scene.background` | `#eae5e1` | `#11181b` |
+| 地面 `archive-floor` | 亮色基线 | `#192125` |
+| 雾色 | 亮色基线 | `#263136` |
+| `scene.environmentIntensity` | 0.48（精修 0.52） | 亮色值 × 0.32 |
+| `renderer.toneMappingExposure` | 1.05（精修 1.0） | 0.98 |
+| 灯光强度 | 基线 | 基线 × 0.65（即整体 ×(1−0.35)） |
+| 雾区间（预览阵列） | 22 → 47 | +1 → +16 |
+| 雾区间（详情卡） | −1 → +12 | +5 → +25 |
+| 雾区间（360 查看器） | 13.5 → 26.5 | 随 `themeEnvironment` 插值 |
+
+亮色光源基线：半球光 `#fffaf5 / #b4a18c` 0.65；主光 `#fff7ed` 1.4 @ (−6, 14, −5)；补光 `#ffffff` 0.6 @ (7, 8, −10)。（`archive-lighting.ts`）
+
+暗色材质表面色（`theme-material.ts`）：`Frosted_Polymer #626b70`、`Ivory_Edges #687277`、`Optical_Diffuser #192226`、`Titanium_Fasteners #b1b9bb`、`Index_Inlay #c6a36b`、`Printed_Label #303a3e`、`Subsurface_Optics #939e9f`、`Optical_Edges #bbc3bc`、`Carbon_Ink #b6bdb8`、`Printed_Canvas` 深底 `rgb(0.023,0.032,0.037)` 配暖白字 `rgb(0.78,0.78,0.71)`、橙色件 `#bb8850`、其余 `#969f9f`。`Index_Inlay` 在「次级索引」时压暗到 `rgb(0.030,0.042,0.048)`。
+
+### 2.3 建议的 LX 侧 Token 落地（`src/renderer/rhine/tokens/rhine.css`）
+
+```css
+html[data-rhine='light'] {
+  --rhine-ink: #080a08; --rhine-muted: #77756d; --rhine-line: #aaa59a;
+  --rhine-paper: #eae5e1; --rhine-panel: #edebe4; --rhine-field: #e7e3d9; --rhine-accent: #9b7247;
+  --rhine-selection-bg: var(--rhine-ink); --rhine-selection-fg: var(--rhine-paper);
+}
+html[data-rhine='dark'] {
+  --rhine-ink: #e0e3dc; --rhine-muted: #a6b0b1; --rhine-line: #536166;
+  --rhine-paper: #11181b; --rhine-panel: #202a2f; --rhine-field: #2a363b; --rhine-accent: #c5a16b;
+}
+```
+- `data-rhine` 由 `rhine/theme.ts` 根据「用户选择 + 系统深色 + 原 LX 主题 isDark」决定，不改写任何 `--color-*`。
+- 映射层（`rhine/overrides.less`）只在 `html[data-rhine]` 下把既有组件用到的 `--color-*`（如 `--color-main-background`、`--color-font`、`--color-border`、`--color-primary`）重指向 `--rhine-*`，并在「Rhine 皮肤」关闭时整体失效。
+- 尺寸 Token（必须用 CSS 变量，避免 `postcss-pxtorem` 二次换算）：`--rhine-hairline: 1px`、`--rhine-aside-w: 64px`、`--rhine-toolbar-h: 60px`、`--rhine-player-h: 64px`、`--rhine-tick-w: 2px`、`--rhine-tick-h: 12px`、`--rhine-tick-h-active: 33px`、`--rhine-radius: 0`。
+
+### 2.4 主题过渡（Theme Wave）
+
+`src/theme-motion.ts`：切换亮/暗时不是全局瞬切，而是从当前选中卡片出发**逐张插值**：
+- 行延迟 34 ms、列/通道延迟 110 ms，总延迟封顶 600 ms；
+- 单卡颜色过渡 580 ms，背景/环境 850 ms，缓动 `smoothstep`（`t*t*t*(10+t*(-15+6*t))`）；
+- 快速反向切换时每张卡从「上一帧实际颜色」继续插值，不回跳；`prefers-reduced-motion` 下直接到目标。
+- **LX 建议**：简化为 CSS `transition` 的错峰延迟（`--rhine-wave-delay: calc(var(--row-delay) * n)`）覆盖侧栏/列表行/工具栏，总时长 ≤ 0.9s；列表行数多时只对首屏可见行生效，避免给虚拟列表每行挂过渡。
+
+---
+
+## 3. 字体：MiSans 按需加载方案
+
+### 3.1 参考库现状
+
+- 字体包：`public/fonts/misans-webfont-4.3.1/`（小米 MiSans Webfont 4.3.1，font 4.003），**4 个字重：300 Light / 400 Regular / 600 DemiBold / 700 Bold**，每个字重约 189 个 `woff2` 分片（每片 1.6 KB – 100+ KB），合计 **约 24.5 MB**；随附 `NOTICE.txt`、`MiSans-license.pdf`（小米免费商用许可，须保留署名与许可文件）。
+- `src/fonts.css`（约 573.7 KB）由脚本 `scripts/prepare-webfonts.mjs` / `vendor-fonts.mjs` 生成：为每个分片声明 `@font-face { font-family: MiSans; font-weight: N; font-display: swap; src: url(...); unicode-range: U+xxxx-xxxx,... }`。浏览器只下载「页面实际出现字符」命中的分片——`DESIGN.md` 实测整页首屏约 415 KiB（非 24.5 MB）。启动字幕用 `document.fonts.load('700 20px MiSans')` 等按需预载关键字重。
+- 字重使用：品牌标题 750（`font-weight: 750`，映射到 700 分片加合成加粗）、正文 400、标签 600、轻量数字 300。
+- 回退栈：`MiSans, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif`；等宽数字用 `font-variant-numeric: tabular-nums`（滚动数字/计数/时间必须开启）。
+
+### 3.2 移植到 LX 的方案（推荐 A，备选 B）
+
+| 方案 | 做法 | 优点 | 风险 |
+|---|---|---|---|
+| **A. 静态目录 + 独立 CSS（推荐）** | 只拷贝 `misans-webfont-4.3.1/{300,400,600,700}` 与生成的 `rhine-fonts.css` 到 `src/renderer/rhine/fonts/`（或 `src/static/rhine/fonts/`）；`src/renderer/rhine/fonts/index.ts` `import './rhine-fonts.css'`；CSS 内 `url('./misans-webfont-4.3.1/400/xxx.woff2')` 由 webpack 处理 | 与参考库一致，改动最小；`unicode-range` 天然按需 | 必须处理 webpack 对小分片的 base64 内联（见下）；fonts.css 573KB 会进入 renderer.css（gzip 后约 60–80KB） |
+| B. 放到 `src/static/rhine/fonts` + 拷贝 CSS | 用 `CopyWebpackPlugin` 原样拷到 `dist/static/rhine/fonts`，CSS 用绝对/相对静态路径引用 | 不经过 webpack 模块图，无内联问题 | dev server **未挂载 `src/static`**（见 LX_UI_MAP §1），需要改 devServer 或 dev 期间走 A |
+
+**必须处理的构建细节：**
+1. **禁止 base64 内联字体分片**：现有 `webpack.config.base.js` 的字体规则是 `type: 'asset', parser: { dataUrlCondition: { maxSize: 10000 } }` → 1.6 KB–10 KB 的小分片会被内联进 CSS，导致 CSS 体积暴涨、且失去独立缓存。给 `src/renderer/rhine/fonts/**` 加一条 `test: /\.woff2?$/`、`type: 'asset/resource'`、`generator: { filename: 'rhine-fonts/[name]-[hash:8][ext]' }` 的规则（或把全局字体规则的 `maxSize` 降到 0）。
+2. **生产环境 `publicPath: ''` + `file://`**：`asset/resource` 输出相对 URL `rhine-fonts/...`，相对 `dist/index.html` 可解析；路径含中文（`D:\综合\...`）由主进程 `encodePath` 处理，字体 URL 由 Chromium 按已编码的文档 URL 解析，无额外处理。
+3. **字体分片命名含哈希**：建议保持原文件名（`MiSans-400-xx.woff2`）并在 webpack `filename` 中加 `[contenthash:8]` 以便长期缓存；不要用 `[name]` 单独（不同字重目录可能同名冲突）。
+4. **体积控制**：
+   - Phase 2 只启用 **400 + 600**（正文/标签）或 **400 + 700**（正文/标题），约 12 MB 静态文件；300/700 按视觉验收后追加。
+   - 不使用整包 `preload`；只在启动字幕/主壳层首屏需要数字滚动时 `document.fonts.load()` 预取对应子集。
+   - `fonts.css` 不应 `@import` 进全局 `index.less`（会走 Less 编译管线），而是单独 JS `import`，保持 CSS Modules 之外的全局 `@font-face` 作用域。
+5. **覆盖 LX 字体变量**：仅当 Rhine 开启时设置 `--font-family: MiSans, 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif`（原 `appSetting['common.fontFamily']` 保留不动，关闭 Rhine 即恢复）。
+6. **许可**：在「设置 → 关于」或 Rhine 设置面板放 `MiSans 字体许可（小米）` 链接与 `NOTICE.txt` 内容；字体文件随仓库分发需保留 `MiSans-license.pdf`。
+
+---
+
+## 4. HUD 边框 / 刻度 / 编号 排版规范
+
+源码：`src/style.css`（实测像素值）、`verification/THEME.md`、`src/workbench*`、`src/rolling-*`。
+
+### 4.1 边框与分区
+- **零圆角**（`border-radius: 0`），零投影（`box-shadow: none`）；层级只靠 1px 实线（`--rhine-line`）、反色块、留白区分。
+- 卡片/面板：`border: 1px solid var(--theme-line)`；选中/激活态：1px 墨色边框 + 2px 实心竖条或反色标题条，不做发光/渐变描边。
+- 区块间用 `border-top: 1px solid` 或整宽 1px 分隔线（`opacity: .5–1` 的 line 色）；面板内边距按 8/12/16/24 的 4 倍数网格。
+- 弹窗/浮层：`--rhine-panel` 不透明底 + 1px 边框 + 顶部 1px 标题栏；玻璃感（`backdrop-filter: blur`）仅用于 3D 舞台上的少量 HUD 浮层与播放详情背景，**不用于列表行与右键菜单**（性能与定位风险）。
+- 画质/性能敏感区域禁止 `filter: blur`、`backdrop-filter` 大面积使用；RhineLabUI 的 `ScreenFinish`（SVG `feTurbulence` 颗粒 + 色散 + 暗角全屏滤镜）**不移植**到 LX 主壳层（整页 SVG filter 会重绘全屏，直接破坏虚拟滚动帧率）；最多作为「播放详情 / 3D 舞台」的独立开关特效。
+
+### 4.2 刻度（file-ticks / 页签刻度 / 播放进度刻度）
+- 刻度单元：`width: 14px; height: 40px` 点击热区；伪元素 `width: 2px`，默认 `height: 12px; top: 14px; background: #aaa59a`（暗色用 `--rhine-line`）。
+- 选中：`height: 33px; top: 3px; background: var(--rhine-ink)`；悬停：`height: 24px; top: 8px; background: #a27849`（亮）/ `var(--rhine-accent)`（暗）；`transition: height .4s, background .4s, top .4s`。
+- 刻度之间 `gap: 12px`，水平排列；垂直方向可旋转 90° 复用为侧栏分段指示。
+- 音频进度条/音量条：1px 轨道线 + 2px 已播放实线 + 40×14 的拖拽把手（2×14 实心竖条，hover 变 accent），禁止圆形滑块。
+
+### 4.3 编号与计数
+- 编号格式：`X-001`（分类字母 + 三位前导零），列表项序号、队列序号、歌单编号统一；`font-variant-numeric: tabular-nums`。
+- 计数排版：标签 `11px / letter-spacing 1.7px / uppercase / muted`；当前值 `58px / line-height 1.1 / weight 300–400 / ink`；分隔符 `/` `32px / weight 300 / #8f8a80`；总数 `22px / muted`；数字组 `display: flex; gap: 21px; align-items: baseline`。
+- 品牌字（可用于侧栏/启动页）：主标 `44px / line-height 48px / weight 750 / letter-spacing 2.324px`；副标 `19px / 23px / 600 / letter-spacing .587px`；英文行 `35px / 40px`，`ANALYSIS` 逐字母定位宽 189px。
+- 键帽（快捷键提示）：`11px`，`border: 1px solid var(--rhine-line)`，`min-width: 19px; height: 21px`，居中；不与 LX 既有热键冲突的才可展示（见 AGENTS.md 红线 6）。
+- 文字排版：
+  - 英文标签一律大写 + `letter-spacing: .08em–.15em`；中文副标小一号、`muted` 色，紧贴英文标签右侧或下方。
+  - 正文 13–15px / 行高 1.5–1.6；标题 18–28px；说明文字 12–13px。
+  - 对齐：左对齐为主，数字列右对齐；栏目编号/页脚信息固定在左下（参考 `left: 60px; bottom: 115px` 按 1080p 比例换算），署名/版本在右下。
+
+### 4.4 滚动数字 / 滚动文字（可在 Phase 2 先做）
+- 参考库使用 `@kitlangton/rolling-number`（MIT，0.4.1，`src/rolling-clock.ts` / `rolling-text`）：数字逐位滚轮、文本逐字符模糊滚动，参数 `duration 460ms`、CSS 变量 `--rn-blur: 0.35`、`--rn-edge-fade: 0.08em`（主编号），文本滚动模糊 0.2；快速输入接续当前运动不重启；`prefers-reduced-motion` 立即落定。
+- LX 适配：编号/计数/时长/歌词时间可用；**列表内每行禁用**滚动数字（DOM 成本）；可自行实现轻量版（每字符一个 `span` + `transform: translateY` + `filter: blur()`，仅 2 个字符宽度）以省掉依赖；若引依赖，加入 `package.json` 并单独提交。
+
+### 4.5 布局与响应式（参考）
+- 参考库以 1920×1080 为设计基准，`scale = min(H/1080, W/1280)`（开场）；桌面模式按 `H/1080` 缩放并换算到逻辑坐标；`< 1100px` 或纵向为 compact/portrait。
+- LX 主窗口固定尺寸档（`src/common/config.ts` `windowSizeList`）为 828×540（smaller）→ 920×600 → 1020×660（medium）→ 1114×718 → 1202×776 → 1385×896（oversized，另有更大档），由 `common.windowSizeId` 决定，且 `resizable:false`。**不能照搬 1920 基准**：Rhine 的桌面端尺寸直接用 LX 的 CSS 变量体系，把「刻度/边框/字号」做成可在 960–1600 宽度下自适应的值，不引入等比缩放 transform（会破坏拖拽区、虚拟列表与菜单定位）。
+- 侧栏宽 64px（与 LX `--width-aside` 一致）；工具栏高 60px；播放条高 64px —— 均与现有 `variables.less` 数值一致，无需改布局。
+
+---
+
+## 5. 对角解密揭示动效参数
+
+源码：`src/decryption.ts`、`src/glass-reveal.ts`、`src/document-decryption.ts`、`src/decryption.css`。
+
+### 5.1 物理「解密线」（3D 卡片正面，参考时间轴取自 25 fps 原片）
+- 路径：沿卡片正面唯一物理对角线运动，两端点（模型世界坐标，卡宽 5、高 3.7）：
+  - 基线（`film=false`）：`(-1.6, 0.5) → (1.98, 3.24)`；影片变体：`(-1.775, 0.54) → (1.90, 3.158)`。
+  - 卡片四角：`[[-1.88, 3.2], [2.14, 3.36], [-1.77, 0.36], [2.17, 0.65]]`。
+- 原片时间（秒）：`34.12` 起；`34.24 → 36.04` 两端向中央延伸（GROW）；`36.04 → 37.72` 保持；`37.72 → 38.84` 向中央收束（RETRACT）；`38.84 → 39.56` 清晰前沿自上而下（REVEAL）。
+- 标签关键帧：markers 淡入 `34.2→34.32`、淡出 `37.76→38.32`；label `34.32→34.68` / `37.68→37.92`；labelValue `35.64→36.2`。
+- 插值：单调三次 Hermite（端点斜率 0，不过冲）。
+- **交互详情页**：时间压缩 `INTERACTIVE_RATE = 1.5`（总长约 **3.63s**），在卡片抬起+镜头就位后启动；退出后清晰度 `clarity *= exp(-dt*9)` 衰减回磨砂（约 0.2s 回到 10%）；重进时从当前 clarity 接续，不重置。
+
+### 5.2 磨砂 → 清晰（玻璃盖板 Shader）
+- `glassRevealAtHeight(clarity, h)`：前沿自顶向底，带宽 feather = **0.12**（占卡高 24% 的 smoothstep 过渡）；`h` 为占卡高比例（0 底 → 1 顶）。
+- `FROSTED_ROUGHNESS = 0.42` → `CLEAR_ROUGHNESS = 0.025`；LOD 限制：前沿过渡带投影高度不超过 1.6% 卡高；清晰态 `thickness → 0.018`、`transmission → 0.985`、`attenuationDistance → 8`。
+- `glass-reveal.ts` 同时在 GLSL 与 JS（`glassRevealAtHeight`，供 `theme-material.ts` 在暗色下让磨砂盖板随前沿恢复清透）中实现同一函数——移植时保持两端一致。
+- 外层 `Frosted_Polymer` 在暗色模式：`mix(rhineDarkSurface, vec3(0.92,0.96,0.97), glassRevealAtHeight(...))`；印刷标签在解密后仍保持深底暖白字。
+
+### 5.3 DOM 文本解密（`DocumentDecryption`，可直接移植）
+- 总时长 **0.95s**；每行一个覆盖窗（`::after` 不透明 `--theme-paper` 块）；行序延迟 `order / count * 0.22s`；单行在剩余 **0.78s** 窗口内覆盖块 `translateX(0 → 101%)` 揭开。
+- 缓动 `easeInOutQuintish` 的变体：`t < 0.2` 时 `0.4*(t/0.2)^2`；否则 `1 - 0.6*((1-t)/0.8)^(16/3)` —— 快加速、猛离场、长减速、无回弹。
+- 方向：默认从左向右；`data-decrypt-origin` 可改右侧/顶部/中部；容器需 `overflow: hidden` 或覆盖块超出隐藏；`prefers-reduced-motion` 下直接显示。
+
+### 5.4 移植到 LX 的 2D 方案建议
+1. **静态资源/列表**：不做逐项全屏解码，仅对「主标题、歌曲切换时的歌名/歌手、歌词当前行、弹窗标题」做 0.45–0.95s 的行级揭示（先标题后副标，行延迟 80–120ms）。
+2. **对角扫描线**：用 CSS `clip-path` 或 `mask-image` 双斜线（`linear-gradient(135deg, ...)`）对封面/封套做“磨砂 → 清晰”的两段式：先两条线从两端向中间合拢（约 1.2s，对应 GROW），保持 0.4s，再从上到下揭开（0.6s，对应 REVEAL），总长控制在 2.2–2.6s；同时 `backdrop-filter: blur(12px) saturate(.8)` 递减到 0 模拟 roughness 0.42 → 0.025。仅作用于详情页封面/启动页，不作用于列表行。
+3. **可中断**：动画用 `Animation` API 或 CSS transition + 当前进度计算，切歌/关闭时从当前值反向；`prefers-reduced-motion: reduce` 时 0ms。
+4. **播放详情/切换歌曲** 可作为首次落点；`MusicList` 行内只做颜色/边框的 150ms 过渡。
+
+---
+
+## 6. 「档案概念 → 音乐概念」业务映射表
+
+| Rhine 档案概念 | 参考库位置/组件 | LX 音乐对应界面/交互 | 映射落地建议 | 备注 |
+|---|---|---|---|---|
+| 五类档案列（工程研究/生命科学/机构档案/能量研究/特别项目） | 3D 阵列 5 列 + `.system-nav` | 侧栏 6 导航（搜索/歌单/排行榜/我的列表/下载/设置）或「歌单分类 Tag」 | 侧栏项用 `01–06` 编号 + 1px 分隔线；歌单分类页的 `TagList` 作为「档案列」；不新增列概念 | 不改变路由 |
+| 40 份档案盒（5 列 × 8 行） | 3D 阵列 | 歌单列表 / 搜索结果 / 我的列表 | 2D 列表行 = 「档案条目」：左侧 `X-001` 编号、标题、副标（歌手/专辑）、右侧时长（等宽数字） | 保留虚拟滚动 |
+| 档案编号 `X-001` | `.archive-counter` / `#selected-number` | 歌曲在列表中的序号 / 播放队列序号 | 列表首列显示三位编号（以列表内序号计算，而非数据库 ID） | 虚拟列表每行是纯文本，无额外查询 |
+| 档案标题 / 副标 / 摘要文本 | `.brand` / 详情 header | 歌名 / 歌手 / 专辑 / 音质标签 | 标题 16–18px 600；副标 12px muted；音质用 1px 边框小标签（不用彩色 badge） | — |
+| 详情页 / 查看器（360° 拆解） | 详情 + `model-viewer.ts` | 播放详情页（PlayDetail） | Phase 3：详情页中央改为 3D 封套（GLB）+ HUD 信息层；2D 降级时显示原封面图 + 同样 HUD 排版 | 受 R0 `webgl:false` 制约 |
+| 解密过程（对角线 + 清晰前沿） | `decryption.ts` / `glass-reveal.ts` | 进入播放详情、切歌、首次展开歌词 | 封面/歌词“解封”揭示（2D 版见 §5.4）；切歌也可触发 0.45s 行级文本揭示 | 不用于列表滚动 |
+| 卡片选中/检视 | 卡片抬起、`settlingWave`、`INSPECTION_LIFT` | 列表行选中 / 当前播放行 | 当前播放行：左侧 2px 实心竖条 + 反色标题 + 小刻度；悬停：accent 色文字 | 只改颜色不改行高 |
+| 收藏（书签） | 详情栏「收藏」 | 喜欢/收藏（播放条与列表按钮） | 保留原按钮位置与事件，只换图标与态色（选中=ink 实心） | 图标需另绘 HUD 风 SVG |
+| 导出（导出 txt） | 详情栏「导出」 | 歌单导出 / 歌词复制 / 备份 | 保留既有导出弹窗与功能，只换弹窗皮肤 | 不改 IPC |
+| 检索 `/`（快速搜索） | `.search-input` | 顶部 SearchInput | 焦点态 1px 墨色下划线 + 光标 accent；搜索源/类型切页用刻度指示 | `/` 快捷键不抢占 LX 既有热键 |
+| 设置（SYSTEM SETTINGS 模态） | `settings` modal | 设置页（全页，非模态） | 设置项行 = 1px 分隔线 + 左标题（大写英文标签 + 中文副标）+ 右控件；开关用 1px 边框方框 + 实心块，不用 iOS 圆形开关 | 保持全页路由 |
+| 键盘操作（←→ 切列 ↑↓ 选档 Enter 读取 Esc 返回） | `main.ts` keydown | 原有播控热键（播放/暂停/上下曲等） | **不移植为全局热键**；可在详情页显示不冲突的操作提示 | 红线 6 |
+| 主题切换波纹（从选中卡扩散） | `theme-motion.ts` | 亮/暗模式或皮肤切换 | DOM 层用逐行延迟的 `transition`（≤0.9s），或详情页封面上的对角扫光 | 见 §2.4 |
+| 开场（授权 → 白场 → 阵列） | `boot.ts` / `src/assets/visit/*.bin` | 应用启动 | 精简为 ≤1.8s 的「BIOS/HUD 启动条」：logo 描线 + `SYSTEM ONLINE` + 1px 进度刻度；不做 20s 原片开场 | 见 §9 资产 |
+| 观测室 BGM（三轨环境音） | `public/audio` / `audio.ts` | —— | **禁止移植**（红线 3） | — |
+| 交互音效（玻璃点击、打字） | `audio.ts` 音效表 | 按钮/切歌反馈 | Phase 3 可选功能：默认关 + 独立音量，Web Audio 独立 Gain 节点，不接播放音频图 | 红线 3 |
+| 画质预设（性能/原始/高/极高 + 9 参数）与「超级性能」 | `render-quality.ts` / `quality-settings.ts` / `wallpaper-quality.ts` | 设置 → Rhine → 3D 渲染质量；纯 2D 降级开关 | 四档 + 自定义同名参数；「纯 2D / 超级性能」开关默认开（在 webgl 未启用时自动开） | 红线 4 |
+| 屏幕完成度（颗粒/色散/暗角） | `screen-finish.ts` | 播放详情页可选「屏幕质感」 | 仅详情页可选，默认关；不进主壳层 | 性能考虑 |
+
+---
+
+## 7. 可复用资产清单（来自 RhineLabUI）
+
+### 7.1 3D 模型（GLB，来自 `public/assets`）
+| 文件 | 大小 | 内容 | 建议 |
+|---|---|---|---|
+| `archive-assembly.glb` | 3.19 MB | 6 组 assemblyPart（紧固件 / 透明盖板 / 折射环组 / 光学核心 / 信息基板 / 背板与框架），供 360° 查看器拆解 | Phase 3 视需求复制到 `src/renderer/rhine/assets/`，需核对许可与署名 |
+| `archive-cassette.glb` | 3.4 MB | 主档案盒单体（预览/详情用） | 同上 |
+
+### 7.2 程序化资产（`src/assets/visit/*`）
+`visit-hero.json`（116 KB）、`visit-stock.json`（176 KB）、`visit-rotors.bin`（5.1 MB）、`visit-lighting.bin`（627 KB）、`visit-daylight.bin`（337 KB）——原片 3D 重建的流式采样/几何数据，体积大且与影片时间轴强耦合。**首期不复用。**
+
+### 7.3 材质 / Shader / 场景代码（`src/*.ts`）
+| 文件 | 可复用内容 | 适配注意 |
+|---|---|---|
+| `theme-material.ts` | 暗色表面色表 + `onBeforeCompile` 注入 `rhineTheme / rhineDarkSurface / rhineSubduedIndex`；`themeEnvironment` 环境插值 | 依赖 three 的 `onBeforeCompile` 钩子与自定义属性 `archiveTheme`；需保留 `customProgramCacheKey` |
+| `glass-reveal.ts` | 磨砂→清晰 GLSL、`glassRevealAtHeight`、LOD 常数 | 与 `theme-material.ts` 共用 clarity 变量 |
+| `internal-optics.ts` | 薄层光学玻璃（CustomBlending + 掠射角增密 `internalOpticsFragment`） | 仅 Three 材质 |
+| `archive-lighting.ts` | 亮色光照基线（半球/主/补光 + 雾 + 曝光） | 直接可参考 |
+| `shared-depth.ts` | `SharedDepthAO`（SSAO 与 Bokeh 共享打包深度） | 引用了 three 的 PR/私有字段（`_renderOverride`、`normalRenderTarget.textures`），**对 three 版本敏感**，升级需回归 |
+| `quality-renderer.ts` + `render-quality.ts` | 四档预设、归一化校验、像素预算 8.29 MP（超级性能 0.92 MP）、EffectComposer(RenderPass + SMAA + OutputPass) | 可原样移植 |
+| `theme-motion.ts` / `theme-ui.ts` | Theme Wave 时序 / 调色板插值 | 轻量，可改造复用 |
+| `decryption.ts` / `document-decryption.ts` | 对角解密时间轴与 DOM 文本解密 | `document-decryption.ts` 可几乎原样移植 |
+| `motion.ts` | `smooth()`、`damp()` 弹簧、`idleWave` | 可复用 |
+| `screen-finish.ts` | SVG 颗粒/色散/暗角滤镜 | 默认不移植主壳层 |
+| `scene.ts`（~88 KB）/ `model-viewer.ts`（~25 KB）/ `boot.ts` | 场景控制、镜头、开场 | 参考其相机/交互模型，不建议整文件搬 |
+
+### 7.4 字体与音频
+- 字体：`public/fonts/misans-webfont-4.3.1/{300,400,600,700}/` + `NOTICE.txt` + `MiSans-license.pdf`（见 §3）。
+- 音频：`public/audio/*` 含观测室 BGM 三轨与 17 类交互音效（金属/玻璃点击、逐字输入、倒带等）——**BGM 禁止移植**；音效仅在后续阶段经许可确认后挑选（保留来源清单），默认关闭。
+
+### 7.5 参考库源码的许可
+- 复制任何代码/资产前须核对 `RhineLabUI/LICENSE`、`PR15-ATTRIBUTION.md`（若有）、`public/fonts/NOTICE.txt`、`README.md` 的署名要求，并在本文件末尾「移植登记」追加一行：日期 / 源文件 / 目标路径 / 许可结论 / 是否修改。本轮（Phase 0+1）**未复制任何资产**。
+
+---
+
+## 8. Three.js 接入 lx-music（Electron + Vue 3 + Webpack）的构建风险与路径方案
+
+| # | 风险 | 现状证据 | 方案 |
+|---|---|---|---|
+| 1 | **主窗口禁用 WebGL（阻塞项）** | `src/main/modules/winMain/main.ts:120` `webgl: false` | 需用户批准红线 1 的 1 行例外（改 `true`）或走独立窗口方案；落地前 3D 模块必须检测 `canvas.getContext('webgl2')` 失败并自动 2D 降级 |
+| 2 | three 版本与类型 | Rhine 用 `three ^0.183.0` + `@types/three ^0.183.0`（devDeps） | 在 LX `dependencies` 加 `three`，`devDependencies` 加 `@types/three`（版本锁定 0.183.x）；Webpack 5 原生支持 `exports` 与 `three/addons/*` 子路径；ts-loader 5.9 + TS 5.9 可解析 `.d.ts` |
+| 3 | 首屏体积 | 现有 `renderer.js` 已 14.5 MiB；three 全量 min ≈ 650 KB | `rhine/three/` 内**动态 `import()`**（`const THREE = await import(/* webpackChunkName: "rhine-three" */ 'three')`）；只 import 用到的 addons（GLTFLoader、EffectComposer、RenderPass、SMAAPass、OutputPass、RoomEnvironment 等）；生产 `splitChunks.chunks:'initial'` 不会把异步 chunk 塞回主包；主壳层（2D）不静态 import three |
+| 4 | GLB / 字体等资源的 dev 与 prod 路径 | dev：`http://localhost:9080`（devServer 只挂 `theme_images` 与 `public`）；prod：`file://.../dist/index.html`，`publicPath: ''`，路径含中文 | 统一用 webpack 资源模块导入（`import glbUrl from '../assets/archive-cassette.glb'`），新增规则 `test: /\.glb$/ → asset/resource, generator.filename: 'rhine-assets/[name]-[hash:8][ext]'`，dev 由 dev middleware 提供，prod 输出到 `dist/rhine-assets/`（`electron-builder` 的 `files: dist/**` 自动包含）；**不要**把 GLB 放 `src/static`（dev 不服务）也不要用 `new URL('../assets/x.glb', import.meta.url)`（`import.meta.url` 在 webpack 目标可能是 `file://`/`http://` 不一，且 `new URL` 不会被资源模块处理） |
+| 5 | GLTFLoader 在 `file://` 下的 fetch | prod 为 `file://`，`webSecurity:false` 下 Electron 允许 XHR/fetch 读取本地文件，但 Chromium 对 `fetch('file://')` 行为随版本可能收紧 | 首选 `GLTFLoader.load(url)`；若实测失败，因主窗口 `nodeIntegration:true` 可 `const fs = require('fs')` 读 `ArrayBuffer` 后 `loader.parse(buffer, '', onLoad, onError)`（封装在 `rhine/three/loadGlb.ts` 内，不扩散）；GLB 内嵌贴图，无外部 .bin/贴图路径问题 |
+| 6 | three 的 `transmission` 与后处理通道在低端 GPU | `MeshPhysicalMaterial.transmission` 需要额外透射渲染目标；`EffectComposer` 需多张全分辨率 RT | 提供四档画质 + 超级性能（`pixelBudget` 8.29 MP → 0.92 MP，透射分辨率 0.25–0.5）；仅在 detail 视图挂载时创建 composer；`webglcontextlost` 全部 `dispose` 并降级 |
+| 7 | CSS 管线对 3D 宿主的影响 | `pxtorem` 转换 `width/height`；`VirtualizedList` 的 `contain: strict`；`#root` 不能加 `transform/filter` | 3D 容器用 CSS 变量定尺寸；宿主 `div` 不在虚拟列表内、不在 `#root` 上加滤镜；3D canvas 自身不参与 `-webkit-app-region: drag`（必须 `no-drag`），HUD 覆盖层 `pointer-events:none` |
+| 8 | 渲染循环与窗口生命周期 | 主窗口可被隐藏到托盘（`main_window_hide` 事件）、最小化、全屏切换；Electron 失焦不停止 rAF | `rhine/three/RenderLoop.ts` 统一 gate：`document.hidden`、`window blur/focus`、`app_event.main_window_hide`/`show`、`IntersectionObserver(container)`、手动 `pause()/resume()`；暂停时 `cancelAnimationFrame` 且时钟 `stop()`，避免恢复时 delta 过大 |
+| 9 | 桌面歌词/沙箱窗口 | 二者同样 `webgl:false`，无 3D 需求 | 不受影响；不要在这两个窗口加载 rhine/three |
+| 10 | 主题联动 | 3D 暗色依赖 `themeMaterial` 注入 | 用 `html[data-rhine]` 驱动 `rhineDarkAmount` 0/1 的 tween，不改 LX 主题事件；首帧直接应用当前值 |
+
+---
+
+## 9. Phase 2 建议范围（2D 设计底座 + 主壳层，供审批）
+
+**新增（全部在 `src/renderer/rhine/` 内）**
+- `tokens/rhine.css`、`tokens/size.css`（CSS 变量，不动 `--color-*`）
+- `theme.ts`（`data-rhine` 初始化、监听 `appSetting` 与系统深色、`rhine.enabled` / `rhine.appearance` 新设置键）
+- `fonts/index.ts`、`fonts/rhine-fonts.css`、`fonts/misans-webfont-4.3.1/{400,600}/`（可选 700）
+- `styles/base.less`、`styles/overrides.less`（`html[data-rhine]` 作用域下的原组件变量重映射）
+- `components/`：`RhineNumber.vue`（滚动数字/文字）、`RhineTicks.vue`、`RhineFrame.vue`（1px 边框面板）、`RhineSwitch.vue`、`RhineTag.vue`、`RhineReveal.vue`（DOM 文本解密）、`RhineWindowControls.vue`（如需要统一窗口控制皮肤）
+- `motion/`：`easing.ts`、`spring.ts`、`reveal.ts`、`wave.ts`、`reducedMotion.ts`
+- `README.md`（目录约定）
+
+**修改（最小侵入）**
+- `src/renderer/main.ts`：`import '@renderer/rhine/tokens/rhine.css'`、`import '@renderer/rhine/fonts'`、`initRhineTheme()`
+- `src/renderer/index.html`：`<html data-rhine="...">` 首屏属性（由 query 或 localStorage 预写，避免闪白）
+- `src/renderer/App.vue`：根节点 `data-rhine-surface`、引入 `rhine/styles/base.less`；`#container` 内加一层 `pointer-events:none` 的 HUD 边框装饰（不改 `#root`）
+- 组件皮肤（样式为主，模板仅在必要时加 class）：`assets/styles/{colors,variables,index,layout}.less`（仅追加映射变量，不改原值）、`components/layout/Aside/{index,NavBar}.vue`、`Toolbar/index.vue`、`Toolbar/SearchInput.vue`、`PlayBar/{index,FullWidthProgress,MiniWidthProgress,PlayProgress}.vue`、`PlayDetail/index.vue`（仅 2D HUD 层，不接 3D）、`base/{Btn,Input,Menu,Popup,Tab,SliderBar}.vue`、`material/Modal.vue`、`plugins/Dialog/Dialog.vue`
+- 构建：`build-config/renderer/webpack.config.base.js`（`@rhine` 别名、字体 `asset/resource` 规则禁内联）、`webpack.config.prod.js`（如需 Copy 字体/许可）；`package.json`（`rhine` 设置键默认值放 `common/defaultSetting.ts`——属于 `src/common`，**需单独审批豁免**，或改用 `localStorage` 存 Rhine 偏好；推荐后者以避免触碰红线 1）
+- **不动**：`src/main/`、`src/common/`、`src/renderer/{core,store,event,worker,utils/musicSdk}`、`src/renderer-lyric/`、`VirtualizedList.vue` 内部逻辑、路由表。
+
+---
+
+## 10. 移植登记（初始为空）
+
+_（暂无。每次复制 RhineLabUI 资产/代码时追加：日期 / 源路径 / 目标路径 / 许可 / 修改说明。）_
