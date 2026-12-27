@@ -506,6 +506,9 @@ export class RhineUnifiedStage {
   private readonly materialSet = new Set<THREE.Material>()
   private readonly textureSet = new Set<THREE.Texture>()
   private resizeObserver: ResizeObserver | null = null
+  private resizeTimer = 0
+  private pendingResizeW = 0
+  private pendingResizeH = 0
 
   private readonly onContextLostBound = (event: Event) => {
     event.preventDefault()
@@ -643,7 +646,7 @@ export class RhineUnifiedStage {
     drawArchiveLabel(this.labelCanvas, this.info)
     drawCoverSubstrate(this.heroCanvas, this.info)
 
-    this.resizeObserver = new ResizeObserver(() => { this.resize() })
+    this.resizeObserver = new ResizeObserver(() => { this.scheduleResize() })
     this.resizeObserver.observe(container)
     document.addEventListener('visibilitychange', this.onVisibilityBound)
     window.addEventListener('blur', this.onBlurBound)
@@ -1251,10 +1254,32 @@ export class RhineUnifiedStage {
     this.writeStats()
   }
 
-  private resize() {
+  private scheduleResize() {
     if (this.disposed) return
     const width = Math.max(1, this.container.clientWidth)
     const height = Math.max(1, this.container.clientHeight)
+    const rect = this.container.getBoundingClientRect()
+    this.containerLeft = rect.left
+    this.containerTop = rect.top
+    if (width === this.width && height === this.height) return
+    this.pendingResizeW = width
+    this.pendingResizeH = height
+    // Keep existing GPU buffers alive during drag (CSS stretches canvas smoothly, zero flash!).
+    this.camera.aspect = width / height
+    this.camera.updateProjectionMatrix()
+    window.clearTimeout(this.resizeTimer)
+    this.resizeTimer = window.setTimeout(() => {
+      this.resizeTimer = 0
+      this.resize()
+    }, 100)
+  }
+
+  private resize() {
+    if (this.disposed) return
+    const width = Math.max(1, this.pendingResizeW || this.container.clientWidth)
+    const height = Math.max(1, this.pendingResizeH || this.container.clientHeight)
+    this.pendingResizeW = 0
+    this.pendingResizeH = 0
     const dpr = Math.min(window.devicePixelRatio || 1, QUALITY_PRESETS[this.qualityPreset].dprCap)
     this.width = width
     this.height = height
@@ -1271,6 +1296,12 @@ export class RhineUnifiedStage {
     this.containerLeft = rect.left
     this.containerTop = rect.top
     this.sizeOverlayViewBox()
+    // Atomically repaint 1 frame in the exact same stack so browser never composites a cleared canvas.
+    if (this.loaded && !this.contextLost) {
+      this.updateCamera(1)
+      this.updateArray()
+      this.renderFrame()
+    }
   }
 
   private readonly tick = (now: number) => {
@@ -2226,6 +2257,8 @@ export class RhineUnifiedStage {
     this.hideHoverTag()
     this.resizeObserver?.disconnect()
     this.resizeObserver = null
+    window.clearTimeout(this.resizeTimer)
+    this.resizeTimer = 0
     document.removeEventListener('visibilitychange', this.onVisibilityBound)
     window.removeEventListener('blur', this.onBlurBound)
     window.removeEventListener('focus', this.onFocusBound)

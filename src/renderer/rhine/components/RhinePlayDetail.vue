@@ -71,17 +71,16 @@
 
         <div class="rhine-detail__caption">
           <div class="rhine-caption__no">NO.<RhineRollingNumber :value="archiveIndex" :digits="3" /></div>
-          <div class="rhine-caption__sub">INTERNAL DATABASE</div>
+          <div class="rhine-caption__sub">{{ sourceShort }} · {{ qualityLabel || 'STANDARD' }}</div>
           <div class="rhine-caption__hint">DRAG TO INSPECT <span>↔</span></div>
         </div>
-        <div class="rhine-detail__session">• SESSION AUTHORIZED</div>
       </section>
 
       <section ref="docRoot" class="rhine-detail__doc">
         <div class="rhine-detail__doc-inner">
           <div class="rhine-doc__kicker">
-            <span class="rhine-doc__file">FILE X-<RhineRollingNumber :value="archiveIndex" :digits="3" /></span>
-            <span class="rhine-doc__source">AUDIO ARCHIVE / SOURCE <b>{{ sourceLabel }}</b></span>
+            <span class="rhine-doc__file">{{ queueProgressLabel }}</span>
+            <span class="rhine-doc__source">SOURCE <b>{{ sourceLabel }}</b></span>
           </div>
 
           <h2 class="rhine-doc__title" :title="track.name">{{ track.name }}</h2>
@@ -265,9 +264,9 @@
           </div>
 
           <div class="rhine-doc__footer">
-            <span class="rhine-doc__reinit">{{ footerName }} / <RhineRollingClock /></span>
+            <span class="rhine-doc__reinit"><RhineRollingClock /></span>
             <button type="button" class="rhine-doc__reinit-btn" title="重新播放对角解密动效" @click="reinitializeDetail">
-              {{ reinitDone ? 'REINITIALIZED ✓' : 'REINITIALIZE ↗' }}
+              {{ reinitDone ? '已重播 ✓' : '重播解密 ↻' }}
             </button>
           </div>
         </div>
@@ -408,6 +407,13 @@ const archiveIndex = computed(() => {
 })
 const archiveNo = computed(() => String(archiveIndex.value).padStart(3, '0'))
 const sourceLabel = computed(() => SOURCE_LABEL[track.value.source] ?? String(track.value.source).toUpperCase())
+const sourceShort = computed(() => String(track.value.source || 'LX').toUpperCase())
+const queueProgressLabel = computed(() => {
+  if (!queueTracks.value.length) return 'TRACK ARCHIVE'
+  const cur = track.value.id ? queueTracks.value.findIndex(item => item.id === track.value.id) : -1
+  const pos = cur >= 0 ? cur + 1 : Math.min(queueTracks.value.length, archiveIndex.value)
+  return `QUEUE ${String(pos).padStart(2, '0')} / ${String(queueTracks.value.length).padStart(2, '0')}`
+})
 const qualityLabel = computed(() => {
   const meta = rawTrack.value?.meta
   if (!meta) return ''
@@ -433,11 +439,6 @@ const playlistLabel = computed(() => {
   return String(id).toUpperCase()
 })
 const filePathLabel = computed(() => track.value.filePath || (track.value.source === 'local' ? 'LOCAL FILE' : 'STREAM / 在线流媒体'))
-const footerName = computed(() => {
-  const raw = track.value.singer || track.value.name || 'RHINE LAB'
-  const clean = raw.split(/[、,/&]/)[0].trim()
-  return (clean || 'RHINE LAB').slice(0, 18).toUpperCase()
-})
 const emptyTrack: TrackLike = {}
 const commentMusicInfo = computed<TrackLike>(() => rawTrack.value ?? emptyTrack)
 

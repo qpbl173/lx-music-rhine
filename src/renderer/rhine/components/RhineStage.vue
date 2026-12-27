@@ -60,8 +60,10 @@
       aria-live="polite"
     >
       <div class="rhine-stage__callout-kicker">
-        <span>{{ selectedItem.isPlaying ? '● NOW PLAYING' : 'INTERNAL DATABASE' }}</span><i>/</i><span>{{ displayColumnZh }}</span>
-        <span v-if="selectedItem.isPlaying" class="rhine-stage__live-badge">正在播放</span>
+        <template v-if="selectedItem.isPlaying">
+          <span class="rhine-stage__live-dot">● 正在播放</span><i>/</i>
+        </template>
+        <span>{{ displayColumnZh }}</span>
       </div>
       <div class="rhine-stage__callout-file">
         <span class="rhine-stage__callout-label">FILE NUMBER:</span>
@@ -69,12 +71,13 @@
       </div>
       <div :key="selectedItem.key" class="rhine-stage__callout-title">
         <h2 :title="selectedItem.name">{{ selectedItem.name }}</h2>
-        <span>REFERENCE AREA</span>
       </div>
       <div class="rhine-stage__callout-sub">
         <span>{{ selectedItem.subtitle }}</span>
-        <i>·</i>
-        <span>{{ selectedItem.album }}</span>
+        <template v-if="!selectedItem.empty && selectedItem.album">
+          <i>·</i>
+          <span>{{ selectedItem.album }}</span>
+        </template>
       </div>
       <div class="rhine-stage__callout-actions">
         <button type="button" class="rhine-stage__access" @click="activateSelected">
@@ -159,7 +162,6 @@
           <span class="rhine-stage__counter-main"><RhineRollingNumber :value="displayCounterValue" :digits="2" /></span>
           <span class="rhine-stage__counter-total">/ {{ displayCounterTotal }}</span>
         </div>
-        <div class="rhine-stage__foot-left"><i>•</i> SESSION AUTHORIZED</div>
       </div>
 
       <div class="rhine-stage__center">
@@ -253,7 +255,8 @@
             title="定位到当前播放歌单队列中的正在播放抽屉"
             @click="locatePlayingInQueue"
           >
-            定位队列
+            <span class="rhine-stage__locate-text">定位队列</span>
+            <span class="rhine-stage__locate-icon" aria-hidden="true">◎</span>
           </button>
           <button type="button" class="rhine-stage__now" :disabled="!hasTrack" :title="hasTrack ? '进入当前播放详情' : '当前没有正在播放的歌曲'" @click="openCurrentDetail">
             <i class="rhine-stage__now-dot" :class="{ 'is-live': hasTrack }" aria-hidden="true" />
@@ -264,9 +267,9 @@
         </div>
         <div class="rhine-stage__powered">POWERED BY <b>RHINE LAB</b> <i /></div>
         <div class="rhine-stage__foot-right">
-          <span>{{ footerName }}</span><span>/</span><RhineRollingClock />
+          <RhineRollingClock />
           <button type="button" class="rhine-stage__reinit" title="强制刷新全部 5 列档案并复位镜头" @click="reinitializeStage">
-            {{ reinitDone ? 'REINITIALIZED ✓' : 'REINITIALIZE ↗' }}
+            {{ reinitDone ? '已刷新 ✓' : '刷新 ↻' }}
           </button>
         </div>
       </div>
@@ -427,12 +430,6 @@ const hoverTagSaved = computed(() => {
 
 const hasTrack = computed(() => !!playMusicInfo.musicInfo && !!musicInfo.name)
 const nowPlayingName = computed(() => firstText(musicInfo.name, 'UNTITLED ARCHIVE'))
-const footerName = computed(() => {
-  const raw = firstText(musicInfo.singer, musicInfo.name, 'RHINE LAB').trim()
-  const clean = raw.split(/[、,/&]/)[0]?.trim() ?? ''
-  const label = clean.length ? clean : 'RHINE LAB'
-  return label.slice(0, 16).toUpperCase()
-})
 
 function firstText(...values: Array<string | null | undefined>): string {
   for (const value of values) {
@@ -661,7 +658,11 @@ function moveColumn(delta: number) {
   } else {
     selectCell(nextLane, targetRow)
   }
-  void refreshArchiveDeck().then(() => { syncStagePeriods() })
+  void refreshArchiveDeck(isEmptyRemoteLane(nextLane)).then(() => { syncStagePeriods(); syncPlayingSlot() })
+}
+
+function isEmptyRemoteLane(lane: number) {
+  return (lane === 2 || lane === 3) && (archiveDeck.realCounts[lane] ?? 0) === 0
 }
 
 let lastTickSfxMs = 0
@@ -1269,7 +1270,7 @@ html[data-rhine='dark'] .rhine-stage__callout::before {
   h2 {
     margin: 0;
     min-width: 0;
-    max-width: 74%;
+    max-width: 100%;
     font-size: clamp(15px, 1.32vw, 21px);
     font-weight: 600;
     line-height: 1.25;
@@ -1660,13 +1661,15 @@ html[data-rhine='dark'] .rhine-hover-tag {
 .rhine-stage__meta {
   margin-left: auto;
   flex: none;
-  max-width: min(320px, 28vw);
+  max-width: min(46vw, 480px);
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 9px;
   pointer-events: auto;
 }
+.rhine-stage__locate-icon { display: none; }
+.rhine-stage__live-dot { color: #a67d48; font-weight: 700; }
 .rhine-stage__live-badge {
   padding: 1px 6px;
   background: rgba(166, 125, 72, .16);
@@ -1996,6 +1999,11 @@ html[data-rhine='dark'] .rhine-hover-tag {
 }
 .rhine-stage.is-detail .rhine-stage__grain { opacity: .35; }
 
+@media (max-width: 1100px) {
+  .rhine-stage__locate-text { display: none; }
+  .rhine-stage__locate-icon { display: inline; font-size: 11px; }
+  .rhine-stage__locate { padding: 1px 5px; }
+}
 /* ---------- compact desktop / 828×540 ---------- */
 @media (max-width: 1040px) {
   .rhine-stage__top { top: 14px; left: 18px; right: 12px; padding-right: 104px; }

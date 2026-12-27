@@ -1,6 +1,12 @@
 import { app, BrowserWindow, dialog, session } from 'electron'
 import path from 'node:path'
 import { createTaskBarButtons, getWindowSizeInfo } from './utils'
+import {
+  loadRhineWindowBounds,
+  saveRhineWindowBoundsNow,
+  scheduleSaveRhineWindowBounds,
+  syncRhineWindowPresetSize,
+} from './windowBounds'
 import { getOSVersion, getPlatform, isLinux, isMac, isWin } from '@common/utils'
 import { getProxy, openDevTools as handleOpenDevTools } from '@main/utils'
 import { mainSend } from '@common/mainIpc'
@@ -12,7 +18,21 @@ let browserWindow: Electron.BrowserWindow | null = null
 const winEvent = () => {
   if (!browserWindow) return
 
+  browserWindow.on('resize', () => {
+    if (browserWindow) scheduleSaveRhineWindowBounds(browserWindow)
+  })
+  browserWindow.on('move', () => {
+    if (browserWindow) scheduleSaveRhineWindowBounds(browserWindow)
+  })
+  browserWindow.on('maximize', () => {
+    if (browserWindow) scheduleSaveRhineWindowBounds(browserWindow)
+  })
+  browserWindow.on('unmaximize', () => {
+    if (browserWindow) scheduleSaveRhineWindowBounds(browserWindow)
+  })
+
   browserWindow.on('close', event => {
+    if (browserWindow) saveRhineWindowBoundsNow(browserWindow)
     if (global.lx.isSkipTrayQuit || !global.lx.appSetting['tray.enable']) {
       browserWindow!.setProgressBar(-1)
       // global.lx.mainWindowClosed = true
@@ -83,6 +103,7 @@ const winEvent = () => {
 export const createWindow = () => {
   closeWindow()
   const windowSizeInfo = getWindowSizeInfo(global.lx.appSetting['common.windowSizeId'])
+  const savedBounds = loadRhineWindowBounds()
 
   const { shouldUseDarkColors, theme } = global.lx.theme
   const ses = session.fromPartition('persist:win-main')
@@ -93,9 +114,10 @@ export const createWindow = () => {
    * Initial window options
    */
   const options: Electron.BrowserWindowConstructorOptions = {
-    height: windowSizeInfo.height,
+    height: savedBounds?.height ?? windowSizeInfo.height,
     useContentSize: true,
-    width: windowSizeInfo.width,
+    width: savedBounds?.width ?? windowSizeInfo.width,
+    ...(typeof savedBounds?.x === 'number' && typeof savedBounds?.y === 'number' ? { x: savedBounds.x, y: savedBounds.y } : {}),
     frame: false,
     transparent: !global.envParams.cmdParams.dt,
     hasShadow: global.envParams.cmdParams.dt,
@@ -126,6 +148,12 @@ export const createWindow = () => {
     if (isLinux) options.resizable = true
   }
   browserWindow = new BrowserWindow(options)
+  if (savedBounds?.isMaximized && !global.lx.appSetting['common.startInFullscreen']) {
+    const targetWin = browserWindow
+    targetWin.once('ready-to-show', () => {
+      if (!targetWin.isDestroyed()) targetWin.maximize()
+    })
+  }
 
   const winURL = process.env.NODE_ENV !== 'production' ? 'http://localhost:9080' : `file://${path.join(encodePath(__dirname), 'index.html')}`
   void browserWindow.loadURL(winURL + `?os=${getPlatform()}&osver=${encodeURIComponent(getOSVersion())}&dt=${global.envParams.cmdParams.dt}&dark=${shouldUseDarkColors}&theme=${encodeURIComponent(JSON.stringify(theme))}`)
@@ -230,6 +258,7 @@ export const hideWindow = () => {
 export const setWindowBounds = (options: Partial<Electron.Rectangle>) => {
   if (!browserWindow) return
   browserWindow.setBounds(options)
+  syncRhineWindowPresetSize(options)
 }
 export const setProgressBar = (progress: number, options?: Electron.ProgressBarOptions) => {
   if (!browserWindow) return

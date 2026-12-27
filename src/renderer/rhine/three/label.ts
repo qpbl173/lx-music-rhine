@@ -243,9 +243,6 @@ export function drawCoverSubstrate(
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.fillText('RHINE LAB', W * 0.5, H * 0.52)
-    ctx.font = `500 ${Math.round(W * 0.028)}px ${FONT}`
-    ctx.fillStyle = 'rgba(29, 34, 35, 0.24)'
-    ctx.fillText('INTERNAL DATABASE / PAPER PLATE', W * 0.5, H * 0.52 + W * 0.105)
     const fallbackVignette = ctx.createRadialGradient(W * 0.5, H * 0.48, Math.min(W, H) * 0.25, W * 0.5, H * 0.5, Math.max(W, H) * 0.68)
     fallbackVignette.addColorStop(0, 'rgba(20, 18, 15, 0)')
     fallbackVignette.addColorStop(1, 'rgba(20, 18, 15, 0.24)')
@@ -284,11 +281,5 @@ export function drawCoverSubstrate(
   bracket(x0, y1, 1, -1)
   bracket(x1, y1, -1, -1)
 
-  // Bottom-right micro caption.
-  ctx.fillStyle = 'rgba(238, 233, 225, 0.78)'
-  ctx.font = `600 ${Math.round(W * 0.02)}px ${FONT}`
-  ctx.textAlign = 'right'
-  ctx.fillText(`SUBSTRATE / ${(info.source || 'LX').toUpperCase()} / ${archiveNumber(info.index)}`, W * 0.942, H * 0.928)
-  ctx.textAlign = 'left'
   ctx.restore()
 }

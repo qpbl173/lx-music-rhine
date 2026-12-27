@@ -22,19 +22,7 @@
           <em>曲库索引</em>
           <span v-if="isPersistent2d" class="rhine-drawer__mode-badge">2D MODE</span>
         </div>
-        <nav class="rhine-drawer__nav" aria-label="曲库视图">
-          <button
-            v-for="item in NAV"
-            :key="item.path"
-            type="button"
-            class="rhine-drawer__navbtn"
-            :class="{ 'is-active': item.match(route) }"
-            :aria-current="item.match(route) ? 'page' : undefined"
-            @click="navigate(item.path, item.path === '/search')"
-          >
-            <span>{{ item.label }}</span><em>{{ item.zh }}</em>
-          </button>
-        </nav>
+        <div class="rhine-drawer__spacer" />
         <div class="rhine-drawer__actions">
           <button type="button" class="rhine-drawer__action rhine-drawer__action--primary" :disabled="!hasTrack" @click="openCurrentDetail">
             当前播放详情 <i>↗</i>
@@ -63,7 +51,7 @@
 
 <script setup lang="ts">
 import { watch, onMounted, onBeforeUnmount, computed } from '@common/utils/vueTools'
-import { useRouter, useRoute, type RouteLocationNormalizedLoaded } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { HOTKEY_COMMON } from '@common/hotKey'
 import { isShowPlayerDetail, playMusicInfo } from '@renderer/store/player/state'
 import { setShowPlayerDetail } from '@renderer/store/player/action'
@@ -71,23 +59,7 @@ import { maxWindow } from '@renderer/utils/ipc'
 import { rhineState, toggleRhineAppearance, toggleRhineFixed2d, setRhineFixed2d, setRhinePerf2d } from '../theme'
 import { stageUI, drawerOpen, closeArchiveDrawer } from '../stageState'
 
-interface DrawerNavItem {
-  path: string
-  label: string
-  zh: string
-  match: (route: RouteLocationNormalizedLoaded) => boolean
-}
-
-const NAV: DrawerNavItem[] = [
-  { path: '/search', label: 'SEARCH', zh: '搜索', match: route => route.path === '/search' },
-  { path: '/songList/list', label: 'PLAYLISTS', zh: '歌单', match: route => route.path.startsWith('/songList') },
-  { path: '/leaderboard', label: 'BOARDS', zh: '榜单', match: route => route.path === '/leaderboard' },
-  { path: '/list?id=love', label: 'SAVED', zh: '收藏', match: route => route.path === '/list' && String(route.query.id ?? '') === 'love' },
-  { path: '/setting', label: 'SETTINGS', zh: '设置', match: route => route.path === '/setting' },
-]
-
 const router = useRouter()
-const route = useRoute()
 const hasTrack = computed(() => !!playMusicInfo.musicInfo)
 const isPersistent2d = computed(() => !drawerOpen.value && (rhineState.perf2d || rhineState.fixed2d))
 const showUnifiedChrome = computed(() => !isShowPlayerDetail.value && (drawerOpen.value || rhineState.perf2d || rhineState.fixed2d))
@@ -112,21 +84,6 @@ function scheduleFocusSearch() {
       input?.focus()
     }, 70)
   }, 380)
-}
-
-function navigate(path: string, focusSearch = false) {
-  if (isPersistent2d.value) {
-    if (router.currentRoute.value.fullPath !== path) {
-      router.push(path).catch(() => { /* duplicated navigation */ })
-    }
-    if (focusSearch) scheduleFocusSearch()
-    return
-  }
-  if (stageUI.drawerPath !== path || focusSearch) {
-    stageUI.drawerPath = path
-    stageUI.drawerNonce++
-    stageUI.focusSearch = focusSearch
-  }
 }
 
 watch(
@@ -306,6 +263,10 @@ html[data-rhine='dark'] .rhine-drawer__scrim { background: rgba(0, 0, 0, .52); }
   }
 }
 
+.rhine-drawer__spacer {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .rhine-drawer__nav {
   flex: 1 1 auto;
   min-width: 0;
@@ -493,7 +454,11 @@ html[data-rhine='dark'] .rhine-drawer__scrim { background: rgba(0, 0, 0, .52); }
 }
 
 @media (max-width: 1080px) {
-  .rhine-drawer__nav { display: none; }
+  .rhine-drawer__spacer {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.rhine-drawer__nav { display: none; }
 }
 @media (max-width: 1040px) {
   .rhine-drawer__chrome { padding: 0 112px 0 16px; gap: 8px; }

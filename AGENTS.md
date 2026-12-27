@@ -81,6 +81,6 @@
 | 编号 | 登记日期 | 涉及条款 | 文件 | 改动内容 | 批准方式 / 状态 |
 | --- | --- | --- | --- | --- | --- |
 | E-001 | 2026-12-27 | 红线 1（核心业务零侵入：`src/main/`） | `src/main/modules/winMain/main.ts` | 主窗口 `webPreferences.webgl: false` → `true`（1 行），用于播放详情页 3D 透明封套 | 用户 Phase 1 验收拍板 **B1** 书面批准、Phase 3A 指令要求立即落地；**已落地（2026-12-27，Phase 3A）**，严格限定该 1 行 |
-| E-002 | 2026-12-27 | 红线 1（核心业务零侵入：`src/main/`） | `src/main/modules/winMain/main.ts` | 主窗口 `resizable: true, maximizable: true, minWidth: 828, minHeight: 540`；`maximize()` 支持切换最大化/还原；移除 `leave-full-screen` 与 `setFullScreen` 退出全屏时强制 `setResizable(false)` | 用户 Phase 4 专项交互重构指令书面批准；**已落地（2026-12-27，Phase 4）**，仅限窗口缩放与最大化逻辑 |
+| E-002 | 2026-12-27 | 红线 1（核心业务零侵入：`src/main/`） | `src/main/modules/winMain/main.ts`、`src/main/modules/winMain/windowBounds.ts` | 主窗口 `resizable: true, maximizable: true, minWidth: 828, minHeight: 540`；`maximize()` 支持切换最大化/还原；移除退出全屏强制 `setResizable(false)`；并通过独立 `userData/rhine-window-bounds.json` 持久化主窗口尺寸、位置与最大化状态（不触碰 `config_v2.json` 与 `defaultSetting.ts`） | 用户 Phase 4 与 Phase 5D 专项指令书面批准；**已落地**，仅限窗口缩放、最大化与位置记忆逻辑 |
 
 _除上表外暂无其他例外。_
