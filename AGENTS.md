@@ -4,8 +4,8 @@
 
 - 主仓库：`lx-music-desktop`（上游 `lyswhut/lx-music-desktop`，基线 `v2.12.7`）
 - 只读参考库：`RhineLabUI`（`LBEILC/RhineLabUI`，**严禁修改其中任何文件**，只读其规范、源码与资产）
-- 当前阶段：**Phase 4（去双环纯专辑玻璃壳 + 动态抽屉数 + 悬停微型档案签 + 3D 交互逻辑/抽屉单顶栏/窗口自由缩放）**。Phase 3A 已归档于 `ead6a51`，Phase 3B 已归档于 `b82214f`。
-- 历史阶段：Phase 0 + Phase 1（建库、立规、架构测绘，commit `7a907da`）；Phase 2（2D 设计底座 + 主壳层，commit `6a7f0ac`）；Phase 3A（3D 底座 + 播放详情页高保真复刻 + 亮色默认，commit `ead6a51`）；Phase 3B（唯一持久 3D 主舞台 + 1→2 级无缝镜头转场 + ARCHIVE INDEX 抽屉，commit `b82214f`）。
+- 当前阶段：**Phase 5 收官完成（RHINE 终端设置分区 + 四档画质热切 + 独立玻璃交互音效 + 精简 HUD 启动条 / 完整开场重播）**。
+- 历史阶段：Phase 0 + Phase 1（建库、立规、架构测绘，commit `7a907da`）；Phase 2（2D 设计底座 + 主壳层，commit `6a7f0ac`）；Phase 3A（3D 底座 + 播放详情页高保真复刻 + 亮色默认，commit `ead6a51`）；Phase 3B（唯一持久 3D 主舞台 + 1→2 级无缝镜头转场 + ARCHIVE INDEX 抽屉，commit `b82214f`）；Phase 4 / 4B / 4C（去双环纯专辑玻璃壳 + 动态抽屉数 + 悬停签 + 全局窗口控制 + 4×MSAA 锐化）；Phase 5A（清理弃用模型 + 3D 微播控 + 详情页音量/队列/双语歌词 + 第 2 列自建歌单切换，commit `106deb2`）。
 
 ---
 

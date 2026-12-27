@@ -330,6 +330,7 @@ import RhineRollingNumber from './RhineRollingNumber.vue'
 import RhineRollingClock from './RhineRollingClock.vue'
 import RhineNumber from './RhineNumber.vue'
 import RhineVolumeMini from './RhineVolumeMini.vue'
+import { playRhineSfx } from '../audio/sfx'
 import type { DecryptionFrame } from '../three/decryption'
 
 interface TrackLike {
@@ -732,6 +733,7 @@ const reinitializeDetail = async() => {
     getUnifiedStageHandle()?.restartDecryption()
   }
   reinitDone.value = true
+  playRhineSfx('confirm')
   window.clearTimeout(reinitTimer)
   reinitTimer = window.setTimeout(() => { reinitDone.value = false }, 1400)
 }
@@ -769,15 +771,20 @@ async function refreshQueueTracks() {
 async function toggleQueueDrawer() {
   if (queueOpen.value) {
     queueOpen.value = false
+    playRhineSfx('page-close')
     return
   }
+  playRhineSfx('page-open')
   await refreshQueueTracks()
   queueOpen.value = true
   await nextTick()
   const activeEl = queueListRef.value?.querySelector('.rhine-queue-item.is-playing') as HTMLElement | null
   activeEl?.scrollIntoView({ block: 'center' })
 }
-const closeQueueDrawer = () => { queueOpen.value = false }
+const closeQueueDrawer = () => {
+  if (queueOpen.value) playRhineSfx('page-close')
+  queueOpen.value = false
+}
 const playFromQueue = (idx: number) => {
   const listId = playMusicInfo.listId
   if (!listId) return
@@ -787,6 +794,7 @@ watch(() => [playMusicInfo.listId, track.value.id], () => {
   void refreshQueueTracks()
 })
 const hide = () => {
+  playRhineSfx('back')
   setShowPlayerDetail(false)
 }
 const goArchiveIndex = () => {

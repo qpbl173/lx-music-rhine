@@ -319,6 +319,7 @@ import type { RhineUnifiedStage } from '../three/unifiedStage'
 import RhineRollingNumber from './RhineRollingNumber.vue'
 import RhineRollingClock from './RhineRollingClock.vue'
 import RhineVolumeMini from './RhineVolumeMini.vue'
+import { playRhineSfx } from '../audio/sfx'
 
 const rootRef = ref<HTMLElement | null>(null)
 const hostRef = ref<HTMLElement | null>(null)
@@ -500,6 +501,7 @@ async function mountStage() {
     if (!mounted || token !== stageToken || !hostRef.value) return
     const instance: RhineUnifiedStage = new mod.RhineUnifiedStage(hostRef.value, {
       theme: rhineState.appearance,
+      quality: rhineState.quality,
       track: currentHeroTrack(),
       initialLane: selectedLane.value,
       initialRow: selectedRow.value,
@@ -554,6 +556,7 @@ async function mountStage() {
       stepSelection: (dLane, dRow) => { instance.stepSelection(dLane, dRow) },
       setColumnPeriods: (periods) => { instance.setColumnPeriods(periods) },
       setPlayingSlot: (lane, slot) => { instance.setPlayingSlot(lane, slot) },
+      setQuality: (preset) => { instance.setQuality(preset) },
       setDetailOverlay: (overlay) => { instance.setDetailOverlay(overlay) },
       setTheme: (theme) => { instance.setTheme(theme) },
       setPaused: (paused) => { instance.setPaused(paused) },
@@ -611,6 +614,7 @@ async function reinitializeStage() {
     selectCell(selectedLane.value, selectedRow.value)
   }
   reinitDone.value = true
+  playRhineSfx('confirm')
   window.clearTimeout(reinitTimer)
   reinitTimer = window.setTimeout(() => { reinitDone.value = false }, 1400)
 }
@@ -648,6 +652,7 @@ function selectCell(lane: number, row: number) {
 }
 
 function moveColumn(delta: number) {
+  playRhineSfx('column')
   const nextLane = wrap(selectedLane.value + delta, 5)
   const targetRow = wrap(columnMemory[nextLane] ?? 0, periodOfLane(nextLane))
   const handle = getUnifiedStageHandle()
@@ -660,6 +665,7 @@ function moveColumn(delta: number) {
 }
 
 function moveRow(delta: number) {
+  playRhineSfx('tick')
   const handle = getUnifiedStageHandle()
   if (handle) handle.stepSelection(0, delta)
   else selectCell(selectedLane.value, selectedRow.value + delta)
@@ -696,6 +702,7 @@ async function activateSelected() {
   const item = selectedItem.value
   if (!item) return
   if (item.kind === 'track') {
+    playRhineSfx('open')
     await playArchiveItem(item)
     setShowPlayerDetail(true)
     return
@@ -851,6 +858,12 @@ watch(selectedLane, (lane) => {
 })
 watch(() => rhineState.appearance, (appearance) => {
   getUnifiedStageHandle()?.setTheme(appearance)
+})
+watch(() => rhineState.quality, (quality) => {
+  getUnifiedStageHandle()?.setQuality(quality)
+})
+watch(drawerOpen, (open) => {
+  playRhineSfx(open ? 'page-open' : 'page-close')
 })
 
 watch([drawerOpen, () => stageUI.viewerOpen], () => {

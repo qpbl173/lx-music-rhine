@@ -16,6 +16,7 @@
     <RhineArchiveDrawer v-if="rhineState.enabled" />
     <layout-play-detail />
     <RhineWindowControls v-if="rhineState.enabled" />
+    <RhineBootOverlay v-if="rhineState.enabled" />
   </div>
 </template>
 
@@ -28,6 +29,7 @@ import { rhineState } from '@renderer/rhine/theme'
 import RhineStage from '@renderer/rhine/components/RhineStage.vue'
 import RhineArchiveDrawer from '@renderer/rhine/components/RhineArchiveDrawer.vue'
 import RhineWindowControls from '@renderer/rhine/components/RhineWindowControls.vue'
+import RhineBootOverlay from '@renderer/rhine/components/RhineBootOverlay.vue'
 
 const showStage = computed(() => rhineState.enabled && !rhineState.perf2d && !rhineState.fixed2d)
 

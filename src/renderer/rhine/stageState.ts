@@ -5,6 +5,7 @@ import { isShowPlayerDetail } from '@renderer/store/player/state'
 import { rhineState } from './theme'
 
 export type DrawerPhase = 'closed' | 'opening' | 'open' | 'closing'
+export type BootMode = 'none' | 'strip' | 'full'
 
 const DRAWER_CLOSE_MS = 200
 
@@ -18,7 +19,23 @@ export const stageUI = reactive({
   fallbackNotice: '',
   reloadNonce: 0,
   stageReady: false,
+  bootMode: 'none' as BootMode,
+  bootNonce: 0,
 })
+
+export function triggerBootStrip() {
+  stageUI.bootMode = 'strip'
+  stageUI.bootNonce++
+}
+
+export function triggerFullBootReplay() {
+  stageUI.bootMode = 'full'
+  stageUI.bootNonce++
+}
+
+export function clearBootOverlay() {
+  stageUI.bootMode = 'none'
+}
 
 export const drawerOpen = computed(() => stageUI.drawerPhase !== 'closed')
 

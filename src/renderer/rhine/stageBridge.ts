@@ -3,6 +3,7 @@
 // the sync main chunk.
 import type { ArchiveTrackInfo } from './three/label'
 import type { DecryptionFrame } from './three/decryption'
+import type { RhineQuality } from './theme'
 
 export interface DetailOverlayRefs {
   root: SVGElement | null
@@ -21,6 +22,7 @@ export interface UnifiedStageHandle {
   stepSelection: (dLane: number, dRow: number) => void
   setColumnPeriods: (periods: number[]) => void
   setPlayingSlot: (lane: number | null, slot: number | null) => void
+  setQuality: (preset: RhineQuality) => void
   setDetailOverlay: (overlay: DetailOverlayRefs | null) => void
   setTheme: (theme: 'light' | 'dark') => void
   setPaused: (paused: boolean) => void
