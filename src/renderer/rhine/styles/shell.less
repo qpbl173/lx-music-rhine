@@ -3,9 +3,16 @@
    Never put transform/filter/perspective/backdrop-filter on #root, #container,
    #view or any overlay ancestor (menu/modal positioning depends on offsetParent). */
 
-html[data-rhine] .transparent #root {
+html[data-rhine].transparent #root {
   border-radius: var(--rhine-radius-root);
   box-shadow: 0 0 8px var(--rhine-shadow);
+}
+html[data-rhine][data-rhine-maximized='1'].transparent {
+  padding: 0 !important;
+}
+html[data-rhine][data-rhine-maximized='1'].transparent #root {
+  border-radius: 0 !important;
+  box-shadow: none !important;
 }
 html[data-rhine] #root {
   background: var(--rhine-paper);

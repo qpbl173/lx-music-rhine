@@ -64,6 +64,16 @@ export const ARCHIVE_COLUMNS_META: ArchiveColumnMeta[] = [
 
 export const MAX_ARCHIVE_ROWS = 32
 export const ARCHIVE_COLUMNS = 5
+const KEY_LANE1_LIST_ID = 'rhine.lane1ListId'
+
+function readLane1ListId(): string {
+  try {
+    const saved = window.localStorage.getItem(KEY_LANE1_LIST_ID)
+    return saved?.length ? saved : LIST_IDS.LOVE
+  } catch {
+    return LIST_IDS.LOVE
+  }
+}
 
 export const archiveDeck = reactive({
   columns: [[], [], [], [], []] as ArchiveItem[][],
@@ -71,8 +81,43 @@ export const archiveDeck = reactive({
   activeQueueName: '',
   activeQueueListId: '',
   playingSlotInLane0: -1,
+  lane1ListId: readLane1ListId(),
+  lane1ListName: '我的收藏',
   loaded: false,
 })
+
+export function setLane1ListId(listId: string) {
+  const next = listId?.length ? listId : LIST_IDS.LOVE
+  archiveDeck.lane1ListId = next
+  try {
+    window.localStorage.setItem(KEY_LANE1_LIST_ID, next)
+  } catch { /* storage unavailable */ }
+}
+
+export interface Lane1ListOption {
+  id: string
+  name: string
+  count: number
+}
+
+export async function getLane1ListOptions(): Promise<Lane1ListOption[]> {
+  const options: Lane1ListOption[] = []
+  let loveCount = 0
+  try {
+    const list = await getListMusics(LIST_IDS.LOVE)
+    loveCount = Array.isArray(list) ? list.length : 0
+  } catch { /* ignore */ }
+  options.push({ id: LIST_IDS.LOVE, name: loveList.name || '我的收藏', count: loveCount })
+  for (const userList of userLists) {
+    let count = 0
+    try {
+      const list = await getListMusics(userList.id)
+      count = Array.isArray(list) ? list.length : 0
+    } catch { /* ignore */ }
+    options.push({ id: userList.id, name: userList.name || '未命名歌单', count })
+  }
+  return options
+}
 
 const pad2 = (value: number) => String(Math.max(0, value)).padStart(2, '0')
 
@@ -240,18 +285,31 @@ async function loadRecentColumn() {
 async function loadLoveColumn() {
   const lane = 1
   const playingId = currentPlayingMusicId()
+  let targetId = archiveDeck.lane1ListId || LIST_IDS.LOVE
+  let targetName: string = loveList.name || '我的收藏'
+  if (targetId !== LIST_IDS.LOVE) {
+    const matched = userLists.find(item => item.id === targetId)
+    if (matched) {
+      targetName = matched.name || '自建歌单'
+    } else {
+      targetId = LIST_IDS.LOVE
+      setLane1ListId(LIST_IDS.LOVE)
+    }
+  }
+  archiveDeck.lane1ListName = targetName
   let items: Array<ArchiveItem | null> = []
   try {
-    const list = await getListMusics(LIST_IDS.LOVE)
+    const list = await getListMusics(targetId)
     items = list.slice(0, MAX_ARCHIVE_ROWS).map((music, i) => trackToItem(music, lane, i, {
-      badge: 'SAVED',
+      badge: targetId === LIST_IDS.LOVE ? 'SAVED' : 'LIST',
       isPlaying: !!playingId && music.id === playingId,
-      listId: LIST_IDS.LOVE,
+      listId: targetId,
       listIndex: i,
     }))
   } catch { /* IPC unavailable */ }
   applyColumn(lane, items, {
-    name: 'NO SAVED ARCHIVE', subtitle: 'DISCOVER TRACKS TO SAVE',
+    name: targetId === LIST_IDS.LOVE ? 'NO SAVED ARCHIVE' : 'EMPTY PLAYLIST',
+    subtitle: targetId === LIST_IDS.LOVE ? 'DISCOVER TRACKS TO SAVE' : 'ADD TRACKS TO THIS LIST',
   })
 }
 
@@ -456,7 +514,7 @@ export function archiveSourceLabel(item: ArchiveItem): string {
 export function archiveColumnDrawerPath(lane: number): string {
   switch (lane) {
     case 0: return `/list?id=${encodeURIComponent(archiveDeck.activeQueueListId || LIST_IDS.DEFAULT)}`
-    case 1: return `/list?id=${encodeURIComponent(LIST_IDS.LOVE)}`
+    case 1: return `/list?id=${encodeURIComponent(archiveDeck.lane1ListId || LIST_IDS.LOVE)}`
     case 2: return '/songList/list'
     case 3: return '/leaderboard'
     case 4: return '/search'

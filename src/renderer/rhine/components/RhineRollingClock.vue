@@ -22,6 +22,27 @@ const tick = (animated) => {
   initialized = true
 }
 
+const stopTimer = () => {
+  if (timer) {
+    window.clearInterval(timer)
+    timer = 0
+  }
+}
+
+const startTimer = () => {
+  stopTimer()
+  timer = window.setInterval(() => { tick(true) }, 500)
+}
+
+const onVisibilityChange = () => {
+  if (document.visibilityState === 'hidden') {
+    stopTimer()
+  } else {
+    tick(false)
+    startTimer()
+  }
+}
+
 onMounted(() => {
   const el = host.value
   if (!el) return
@@ -41,11 +62,13 @@ onMounted(() => {
     }))
   }
   tick(false)
-  timer = window.setInterval(() => { tick(true) }, 500)
+  if (document.visibilityState !== 'hidden') startTimer()
+  document.addEventListener('visibilitychange', onVisibilityChange)
 })
 
 onBeforeUnmount(() => {
-  window.clearInterval(timer)
+  stopTimer()
+  document.removeEventListener('visibilitychange', onVisibilityChange)
   controllers.forEach(controller => controller.destroy())
   controllers.length = 0
 })

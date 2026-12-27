@@ -20,15 +20,21 @@
         <button type="button" class="rhine-tool rhine-tool--index" title="打开 ARCHIVE INDEX 曲库抽屉" @click="goArchiveIndex">
           <i class="rhine-tool__glyph">⌕</i><span>ARCHIVE INDEX</span><kbd>[/]</kbd>
         </button>
-        <span class="rhine-tool rhine-tool--saved" :title="`已收藏 ${loveCount} 首`">
+        <button type="button" class="rhine-tool rhine-tool--saved" :title="`打开我的收藏（已收藏 ${loveCount} 首）`" @click="goSavedDrawer">
           <i class="rhine-tool__glyph">♡</i><span>SAVED</span>
           <RhineRollingNumber :value="loveCount" :digits="2" />
-        </span>
+        </button>
         <button type="button" class="rhine-tool" :title="rhineState.appearance === 'dark' ? '切换到亮色模式' : '切换到暗色模式'" @click="toggleAppearance">
           <i class="rhine-tool__glyph">{{ rhineState.appearance === 'dark' ? '◐' : '◑' }}</i><span>{{ rhineState.appearance === 'dark' ? 'DARK' : 'LIGHT' }}</span>
         </button>
-        <button type="button" class="rhine-tool rhine-tool--perf" :class="{ 'is-active': rhineState.perf2d }" title="纯 2D / 超级性能模式（关闭 WebGL）" @click="togglePerf2d">
-          <i class="rhine-tool__glyph">◫</i><span>{{ rhineState.perf2d ? '2D' : '3D' }}</span>
+        <button
+          type="button"
+          class="rhine-tool rhine-tool--perf"
+          :class="{ 'is-active': shouldUse2d }"
+          :title="shouldUse2d ? '切换回 3D 主舞台' : '纯 2D / 超级性能模式（关闭 WebGL）'"
+          @click="togglePerf2d"
+        >
+          <i class="rhine-tool__glyph">◫</i><span>{{ shouldUse2d ? '2D' : '3D' }}</span>
         </button>
       </div>
     </header>
@@ -123,6 +129,22 @@
               <span class="rhine-tab__no">{{ tab.no }}</span><span class="rhine-tab__zh">{{ tab.zh }}</span><em>{{ tab.en }}</em>
             </button>
             <span class="rhine-doc__indicator" :style="indicatorStyle" aria-hidden="true" />
+            <div v-if="activeTab === 0" class="rhine-lrc-toggles" aria-label="双语歌词显示">
+              <button
+                type="button"
+                class="rhine-lrc-stamp"
+                :class="{ 'is-on': lrcTranslationOn, 'is-unavailable': !hasTlrc }"
+                :title="hasTlrc ? (lrcTranslationOn ? '隐藏译文' : '显示译文') : '当前歌曲暂无译文'"
+                @click="toggleLrcTranslation"
+              >译</button>
+              <button
+                type="button"
+                class="rhine-lrc-stamp"
+                :class="{ 'is-on': lrcRomaOn, 'is-unavailable': !hasRlrc }"
+                :title="hasRlrc ? (lrcRomaOn ? '隐藏罗马音' : '显示罗马音') : '当前歌曲暂无罗马音'"
+                @click="toggleLrcRoma"
+              >音</button>
+            </div>
           </div>
 
           <div class="rhine-doc__tabs-body">
@@ -185,6 +207,13 @@
               <button type="button" title="桌面歌词" :class="{ 'is-active': desktopLyricOn }" @click="toggleDesktopLyric">▤ <span>歌词</span></button>
               <SoundEffectBtn />
               <button type="button" title="切换播放模式" @click="cyclePlayMode">↻ <span>{{ playModeLabel }}</span></button>
+              <button
+                type="button"
+                :class="{ 'is-active': queueOpen }"
+                title="打开当前播放队列"
+                @click="toggleQueueDrawer"
+              >≡ <span>队列</span><em v-if="queueTracks.length" class="rhine-queue-count">{{ queueTracks.length }}</em></button>
+              <RhineVolumeMini />
             </div>
           </div>
 
@@ -236,11 +265,43 @@
           </div>
 
           <div class="rhine-doc__footer">
-            <span class="rhine-doc__reinit">{{ footerName }} / <RhineRollingClock /> REINITIALIZE ↗</span>
+            <span class="rhine-doc__reinit">{{ footerName }} / <RhineRollingClock /></span>
+            <button type="button" class="rhine-doc__reinit-btn" title="重新播放对角解密动效" @click="reinitializeDetail">
+              {{ reinitDone ? 'REINITIALIZED ✓' : 'REINITIALIZE ↗' }}
+            </button>
           </div>
         </div>
       </section>
     </div>
+
+    <div v-if="queueOpen" class="rhine-queue-scrim" @click="closeQueueDrawer" />
+    <aside class="rhine-queue-drawer" :class="{ 'is-open': queueOpen }" :aria-hidden="String(!queueOpen)" aria-label="当前播放队列">
+      <div class="rhine-queue-drawer__head">
+        <div>
+          <b>PLAYING QUEUE</b>
+          <span>{{ playlistLabel }} · {{ queueTracks.length }} 首</span>
+        </div>
+        <button type="button" class="rhine-queue-drawer__close" aria-label="关闭队列" title="关闭队列 [ESC]" @click="closeQueueDrawer">✕</button>
+      </div>
+      <div ref="queueListRef" class="rhine-queue-drawer__list">
+        <button
+          v-for="(item, idx) in queueTracks"
+          :key="`${item.id}-${idx}`"
+          type="button"
+          class="rhine-queue-item"
+          :class="{ 'is-playing': isQueueTrackPlaying(item) }"
+          @click="playFromQueue(idx)"
+        >
+          <span class="rhine-queue-item__idx">{{ String(idx + 1).padStart(2, '0') }}</span>
+          <span class="rhine-queue-item__copy">
+            <strong>{{ item.name }}</strong>
+            <em>{{ item.singer }}</em>
+          </span>
+          <i v-if="isQueueTrackPlaying(item)" class="rhine-queue-item__dot" aria-hidden="true" />
+        </button>
+        <p v-if="!queueTracks.length" class="rhine-queue-drawer__empty">当前队列为空</p>
+      </div>
+    </aside>
 
     <DownloadModal v-model:show="downloadShow" :music-info="rawTrack" :list-id="playMusicInfo.listId || undefined" />
   </div>
@@ -251,9 +312,9 @@ import { computed, reactive, ref, watch, onMounted, onBeforeUnmount, nextTick } 
 import { isPlay, status, statusText, musicInfo, playMusicInfo, playInfo, isShowPlayComment } from '@renderer/store/player/state'
 import { setShowPlayerDetail, setShowPlayComment } from '@renderer/store/player/action'
 import { playProgress } from '@renderer/store/player/playProgress'
-import { appSetting, setTogglePlayMode, setVisibleDesktopLyric } from '@renderer/store/setting'
+import { appSetting, setTogglePlayMode, setVisibleDesktopLyric, updateSetting } from '@renderer/store/setting'
 import { getListMusics } from '@renderer/store/list/listManage'
-import { playNext, playPrev, togglePlay, collectMusic, uncollectMusic } from '@renderer/core/player'
+import { playList, playNext, playPrev, togglePlay, collectMusic, uncollectMusic } from '@renderer/core/player'
 import { maxWindow } from '@renderer/utils/ipc'
 import { clipboardWriteText } from '@common/utils/electron'
 import { LIST_IDS } from '@common/constants'
@@ -261,13 +322,14 @@ import LyricPlayer from '@renderer/components/layout/PlayDetail/LyricPlayer.vue'
 import MusicComment from '@renderer/components/layout/PlayDetail/components/MusicComment/index.vue'
 import SoundEffectBtn from '@renderer/components/common/SoundEffectBtn/index.vue'
 import DownloadModal from '@renderer/components/common/DownloadModal.vue'
-import { rhineState, toggleRhineAppearance, toggleRhinePerf2d } from '../theme'
+import { rhineState, toggleRhineAppearance, setRhinePerf2d, setRhineFixed2d } from '../theme'
 import { stageUI, drawerOpen, openArchiveDrawer, retryStage3d } from '../stageState'
 import { getUnifiedStageHandle, onUnifiedStageFrame, type DetailOverlayRefs } from '../stageBridge'
 import { DocumentDecryption } from '../motion/documentDecryption'
 import RhineRollingNumber from './RhineRollingNumber.vue'
 import RhineRollingClock from './RhineRollingClock.vue'
 import RhineNumber from './RhineNumber.vue'
+import RhineVolumeMini from './RhineVolumeMini.vue'
 import type { DecryptionFrame } from '../three/decryption'
 
 interface TrackLike {
@@ -474,6 +536,7 @@ const copyInfo = () => {
   clipboardWriteText(lines.join('\n'))
   copied.value = true
   window.clearTimeout(copiedTimer)
+  window.clearTimeout(reinitTimer)
   copiedTimer = window.setTimeout(() => { copied.value = false }, 1400)
 }
 const goPlaylist = () => {
@@ -630,6 +693,7 @@ watch(shouldUse2d, (use2d) => {
 watch(() => track.value.id, () => {
   downloadShow.value = false
   void refreshLove()
+  void refreshQueueTracks()
 })
 const trackKey = computed(() => `${track.value.id ?? ''}|${track.value.name}|${track.value.singer}|${track.value.picUrl ?? ''}`)
 watch(trackKey, async() => {
@@ -648,8 +712,80 @@ watch(trackKey, async() => {
 const toggleMaximize = () => { maxWindow() }
 const toggleAppearance = () => { toggleRhineAppearance() }
 const togglePerf2d = () => {
-  toggleRhinePerf2d()
+  if (shouldUse2d.value) {
+    setRhinePerf2d(false)
+    setRhineFixed2d(false)
+  } else {
+    setRhinePerf2d(true)
+  }
 }
+const goSavedDrawer = () => {
+  setShowPlayerDetail(false)
+  openArchiveDrawer(`/list?id=${encodeURIComponent(LIST_IDS.LOVE)}`)
+}
+const reinitDone = ref(false)
+let reinitTimer = 0
+const reinitializeDetail = async() => {
+  await resetDocumentDecryption(shouldUse2d.value)
+  if (!shouldUse2d.value) {
+    registerOverlay()
+    getUnifiedStageHandle()?.restartDecryption()
+  }
+  reinitDone.value = true
+  window.clearTimeout(reinitTimer)
+  reinitTimer = window.setTimeout(() => { reinitDone.value = false }, 1400)
+}
+
+// ---------- bilingual lyric toggles ----------
+const lrcTranslationOn = computed(() => !!appSetting['player.isShowLyricTranslation'])
+const lrcRomaOn = computed(() => !!appSetting['player.isShowLyricRoma'])
+const hasTlrc = computed(() => !!musicInfo.tlrc && musicInfo.tlrc.trim().length > 0)
+const hasRlrc = computed(() => !!musicInfo.rlrc && musicInfo.rlrc.trim().length > 0)
+const toggleLrcTranslation = () => {
+  updateSetting({ 'player.isShowLyricTranslation': !appSetting['player.isShowLyricTranslation'] })
+}
+const toggleLrcRoma = () => {
+  updateSetting({ 'player.isShowLyricRoma': !appSetting['player.isShowLyricRoma'] })
+}
+
+// ---------- slide-in playing queue drawer ----------
+const queueOpen = ref(false)
+const queueTracks = ref<LX.Music.MusicInfo[]>([])
+const queueListRef = ref<HTMLElement | null>(null)
+const isQueueTrackPlaying = (item: LX.Music.MusicInfo) => !!track.value.id && item.id === track.value.id
+async function refreshQueueTracks() {
+  const listId = playMusicInfo.listId
+  if (!listId) {
+    queueTracks.value = []
+    return
+  }
+  try {
+    const list = await getListMusics(listId)
+    queueTracks.value = Array.isArray(list) ? list : []
+  } catch {
+    queueTracks.value = []
+  }
+}
+async function toggleQueueDrawer() {
+  if (queueOpen.value) {
+    queueOpen.value = false
+    return
+  }
+  await refreshQueueTracks()
+  queueOpen.value = true
+  await nextTick()
+  const activeEl = queueListRef.value?.querySelector('.rhine-queue-item.is-playing') as HTMLElement | null
+  activeEl?.scrollIntoView({ block: 'center' })
+}
+const closeQueueDrawer = () => { queueOpen.value = false }
+const playFromQueue = (idx: number) => {
+  const listId = playMusicInfo.listId
+  if (!listId) return
+  playList(listId, idx)
+}
+watch(() => [playMusicInfo.listId, track.value.id], () => {
+  void refreshQueueTracks()
+})
 const hide = () => {
   setShowPlayerDetail(false)
 }
@@ -661,6 +797,12 @@ const goArchiveIndex = () => {
 function onWindowKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape') return
   if (drawerOpen.value) return
+  if (queueOpen.value) {
+    event.preventDefault()
+    event.stopPropagation()
+    queueOpen.value = false
+    return
+  }
   const target = event.target as HTMLElement | null
   if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
   event.preventDefault()
@@ -685,6 +827,7 @@ onMounted(async() => {
   measureTabs()
   void document.fonts?.ready?.then(() => { if (mounted) measureTabs() })
   void refreshLove()
+  void refreshQueueTracks()
   if (shouldUse2d.value) {
     await resetDocumentDecryption(true)
   } else {
@@ -707,6 +850,7 @@ onBeforeUnmount(() => {
   window.clearTimeout(savePulseTimer)
   window.clearTimeout(loveTimer)
   window.clearTimeout(copiedTimer)
+  window.clearTimeout(reinitTimer)
   stageFrameUnsub?.()
   stageFrameUnsub = null
   unregisterOverlay()
@@ -915,7 +1059,7 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
   color: var(--rhine-accent);
 }
 .rhine-tool--saved {
-  cursor: default;
+  cursor: pointer;
   font-variant-numeric: tabular-nums;
   padding-right: 4px;
   .rhine-tool__glyph { color: var(--rhine-ink); }
@@ -1735,6 +1879,160 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
   overflow: hidden;
   text-overflow: ellipsis;
   text-align: right;
+}
+.rhine-doc__reinit-btn {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+  flex: none;
+  transition: color 150ms ease;
+  &:hover { color: var(--rhine-accent); }
+}
+.rhine-lrc-toggles {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-bottom: 5px;
+}
+.rhine-lrc-stamp {
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgba(var(--rhine-ink-rgb), .24);
+  border-radius: 0;
+  background: transparent;
+  color: var(--rhine-muted);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease, opacity 150ms ease;
+  &:hover { border-color: var(--rhine-ink); color: var(--rhine-ink); }
+  &.is-on {
+    background: var(--rhine-ink);
+    color: var(--rhine-paper);
+    border-color: var(--rhine-ink);
+  }
+  &.is-unavailable { opacity: .42; }
+}
+.rhine-queue-count {
+  font-style: normal;
+  font-size: 8.5px;
+  font-variant-numeric: tabular-nums;
+  opacity: .72;
+  margin-left: 1px;
+}
+.rhine-queue-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 28;
+  background: rgba(var(--rhine-ink-rgb), .18);
+  pointer-events: auto;
+}
+.rhine-queue-drawer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  width: min(360px, 84vw);
+  background: rgba(var(--rhine-panel-rgb), .96);
+  border-left: 1px solid var(--rhine-line);
+  box-shadow: -12px 0 32px rgba(0, 0, 0, .14);
+  display: flex;
+  flex-direction: column;
+  transform: translateX(102%);
+  pointer-events: none;
+  transition: transform 220ms cubic-bezier(.22, 1, .36, 1);
+  &.is-open {
+    transform: translateX(0);
+    pointer-events: auto;
+  }
+}
+.rhine-queue-drawer__head {
+  flex: none;
+  padding: 58px 18px 12px;
+  border-bottom: 1px solid var(--rhine-line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  b { display: block; font-size: 11px; letter-spacing: .16em; color: var(--rhine-ink); }
+  span { display: block; margin-top: 3px; font-size: 10px; color: var(--rhine-muted); }
+}
+.rhine-queue-drawer__close {
+  appearance: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid rgba(var(--rhine-ink-rgb), .2);
+  background: transparent;
+  color: var(--rhine-ink);
+  font-size: 12px;
+  cursor: pointer;
+  &:hover { background: var(--rhine-ink); color: var(--rhine-paper); border-color: var(--rhine-ink); }
+}
+.rhine-queue-drawer__list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 0 18px;
+}
+.rhine-queue-item {
+  appearance: none;
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid rgba(var(--rhine-ink-rgb), .07);
+  background: transparent;
+  color: var(--rhine-ink);
+  padding: 9px 18px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+  &:hover { background: rgba(var(--rhine-ink-rgb), .05); }
+  &.is-playing { background: rgba(166, 125, 72, .12); }
+}
+.rhine-queue-item__idx {
+  flex: none;
+  width: 22px;
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--rhine-muted);
+}
+.rhine-queue-item__copy {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  strong { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  em { font-style: normal; font-size: 10px; color: var(--rhine-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+.rhine-queue-item__dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #a67d48;
+}
+.rhine-queue-drawer__empty {
+  padding: 36px 18px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--rhine-muted);
 }
 
 /* decrypted redaction bars (DocumentDecryption) */

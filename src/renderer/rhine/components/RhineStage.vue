@@ -192,7 +192,34 @@
             <div class="rhine-stage__column-copy">
               <div class="rhine-stage__micro">COLUMN {{ columnCountLabel }}</div>
               <div :key="columnMeta.id" class="rhine-stage__column-name">
-                {{ displayColumnZh }} <em>{{ columnMeta.short }}</em>
+                <template v-if="selectedLane === 1 && userLists.length > 0">
+                  <div class="rhine-lane1-switcher">
+                    <button
+                      type="button"
+                      class="rhine-lane1-pill"
+                      :title="`切换第 2 列歌单（当前：${archiveDeck.lane1ListName}）`"
+                      @click.stop="toggleLane1Menu"
+                    >
+                      <span>{{ archiveDeck.lane1ListName }}</span><i>▾</i>
+                    </button>
+                    <div v-if="lane1MenuOpen" class="rhine-lane1-menu" role="menu">
+                      <button
+                        v-for="opt in lane1Options"
+                        :key="opt.id"
+                        type="button"
+                        role="menuitem"
+                        class="rhine-lane1-menu__item"
+                        :class="{ 'is-active': archiveDeck.lane1ListId === opt.id }"
+                        @click.stop="chooseLane1List(opt.id)"
+                      >
+                        <span class="rhine-lane1-menu__name">{{ opt.name }}</span>
+                        <em>{{ String(opt.count).padStart(2, '0') }}</em>
+                      </button>
+                    </div>
+                  </div>
+                </template>
+                <template v-else>{{ displayColumnZh }}</template>
+                <em>{{ columnMeta.short }}</em>
                 <button type="button" class="rhine-stage__expand" title="展开本列全部 2D 列表" @click="expandCurrentColumn">展开全部 ↗</button>
               </div>
             </div>
@@ -206,6 +233,19 @@
 
       <div class="rhine-stage__meta">
         <div class="rhine-stage__now-row">
+          <div class="rhine-micro-player" role="group" aria-label="快捷播控">
+            <button type="button" class="rhine-micro-player__btn" title="上一首" aria-label="上一首" :disabled="!hasTrack" @click="playPrev()">
+              <svg viewBox="0 0 1024 1024" width="11" height="11" fill="currentColor"><use xlink:href="#icon-prevMusic" /></svg>
+            </button>
+            <button type="button" class="rhine-micro-player__btn" :title="isPlay ? '暂停' : '播放'" :aria-label="isPlay ? '暂停' : '播放'" :disabled="!hasTrack" @click="togglePlay()">
+              <svg v-if="isPlay" viewBox="0 0 1024 1024" width="11" height="11" fill="currentColor"><use xlink:href="#icon-pause" /></svg>
+              <svg v-else viewBox="0 0 1024 1024" width="11" height="11" fill="currentColor"><use xlink:href="#icon-play" /></svg>
+            </button>
+            <button type="button" class="rhine-micro-player__btn" title="下一首" aria-label="下一首" :disabled="!hasTrack" @click="playNext()">
+              <svg viewBox="0 0 1024 1024" width="11" height="11" fill="currentColor"><use xlink:href="#icon-nextMusic" /></svg>
+            </button>
+            <RhineVolumeMini />
+          </div>
           <button
             v-if="hasTrack"
             type="button"
@@ -224,7 +264,10 @@
         </div>
         <div class="rhine-stage__powered">POWERED BY <b>RHINE LAB</b> <i /></div>
         <div class="rhine-stage__foot-right">
-          <span>{{ footerName }}</span><span>/</span><RhineRollingClock /><span>REINITIALIZE ↗</span>
+          <span>{{ footerName }}</span><span>/</span><RhineRollingClock />
+          <button type="button" class="rhine-stage__reinit" title="强制刷新全部 5 列档案并复位镜头" @click="reinitializeStage">
+            {{ reinitDone ? 'REINITIALIZED ✓' : 'REINITIALIZE ↗' }}
+          </button>
         </div>
       </div>
     </footer>
@@ -235,9 +278,11 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from '@common/utils/vueTools'
 import { LIST_IDS } from '@common/constants'
 import { getListMusics } from '@renderer/store/list/listManage'
+import { userLists } from '@renderer/store/list/state'
 import { addListMusics, removeListMusics } from '@renderer/store/list/action'
-import { musicInfo, playMusicInfo, playInfo, isShowPlayerDetail } from '@renderer/store/player/state'
+import { isPlay, musicInfo, playMusicInfo, playInfo, isShowPlayerDetail } from '@renderer/store/player/state'
 import { setShowPlayerDetail } from '@renderer/store/player/action'
+import { playNext, playPrev, togglePlay } from '@renderer/core/player'
 import { searchText } from '@renderer/store/search/state'
 import { maxWindow } from '@renderer/utils/ipc'
 import { rhineState, toggleRhineAppearance, toggleRhinePerf2d } from '../theme'
@@ -256,6 +301,9 @@ import {
   ARCHIVE_COLUMNS_META,
   MAX_ARCHIVE_ROWS,
   refreshArchiveDeck,
+  setLane1ListId,
+  getLane1ListOptions,
+  type Lane1ListOption,
   playArchiveItem,
   archiveItemDrawerPath,
   archiveColumnDrawerPath,
@@ -270,6 +318,7 @@ import type { ArchiveTrackInfo } from '../three/label'
 import type { RhineUnifiedStage } from '../three/unifiedStage'
 import RhineRollingNumber from './RhineRollingNumber.vue'
 import RhineRollingClock from './RhineRollingClock.vue'
+import RhineVolumeMini from './RhineVolumeMini.vue'
 
 const rootRef = ref<HTMLElement | null>(null)
 const hostRef = ref<HTMLElement | null>(null)
@@ -290,6 +339,10 @@ const ready = ref(false)
 const savedCount = ref(0)
 const savedIds = ref<string[]>([])
 const hoverTagTarget = ref<{ lane: number, slot: number } | null>(null)
+const lane1MenuOpen = ref(false)
+const lane1Options = ref<Lane1ListOption[]>([])
+const reinitDone = ref(false)
+let reinitTimer = 0
 
 const wrap = (value: number, period: number) => ((value % period) + period) % period
 const pad2 = (value: number) => String(Math.max(0, value)).padStart(2, '0')
@@ -322,6 +375,9 @@ const columnMeta = computed(() => ARCHIVE_COLUMNS_META[selectedLane.value] ?? AR
 const displayColumnZh = computed(() => {
   if (selectedLane.value === 0 && archiveDeck.activeQueueName) {
     return `当前播放 · ${archiveDeck.activeQueueName}`
+  }
+  if (selectedLane.value === 1) {
+    return archiveDeck.lane1ListName || columnMeta.value.zh
   }
   return columnMeta.value.zh
 })
@@ -542,6 +598,46 @@ function locatePlayingInQueue() {
   selectCell(0, slot)
 }
 
+async function reinitializeStage() {
+  await refreshArchiveDeck(true)
+  syncStagePeriods()
+  syncPlayingSlot()
+  void refreshSaved()
+  const slot = archiveDeck.playingSlotInLane0
+  if (selectedLane.value === 0 && slot >= 0) {
+    columnMemory[0] = slot
+    selectCell(0, slot)
+  } else {
+    selectCell(selectedLane.value, selectedRow.value)
+  }
+  reinitDone.value = true
+  window.clearTimeout(reinitTimer)
+  reinitTimer = window.setTimeout(() => { reinitDone.value = false }, 1400)
+}
+
+async function toggleLane1Menu() {
+  if (lane1MenuOpen.value) {
+    lane1MenuOpen.value = false
+    return
+  }
+  lane1Options.value = await getLane1ListOptions()
+  lane1MenuOpen.value = true
+}
+
+async function chooseLane1List(listId: string) {
+  lane1MenuOpen.value = false
+  setLane1ListId(listId)
+  await refreshArchiveDeck(true)
+  syncStagePeriods()
+  syncPlayingSlot()
+  columnMemory[1] = 0
+  selectCell(1, 0)
+}
+
+function closeLane1Menu() {
+  if (lane1MenuOpen.value) lane1MenuOpen.value = false
+}
+
 function selectCell(lane: number, row: number) {
   const nextLane = wrap(lane, 5)
   const nextRow = wrap(row, periodOfLane(nextLane))
@@ -750,6 +846,9 @@ function onWindowFocus() {
 // Watchers + lifecycle
 // ---------------------------------------------------------------------------
 
+watch(selectedLane, (lane) => {
+  if (lane !== 1) lane1MenuOpen.value = false
+})
 watch(() => rhineState.appearance, (appearance) => {
   getUnifiedStageHandle()?.setTheme(appearance)
 })
@@ -834,6 +933,7 @@ onMounted(async() => {
   hoverTagUnsub = onHoverTag(handleHoverTag)
   window.addEventListener('keydown', onKeydown, true)
   window.addEventListener('focus', onWindowFocus)
+  window.addEventListener('click', closeLane1Menu)
   void refreshSaved()
   void refreshArchiveDeck().then(() => {
     syncStagePeriods()
@@ -865,6 +965,8 @@ onBeforeUnmount(() => {
   mounted = false
   window.removeEventListener('keydown', onKeydown, true)
   window.removeEventListener('focus', onWindowFocus)
+  window.removeEventListener('click', closeLane1Menu)
+  window.clearTimeout(reinitTimer)
   window.clearInterval(dataTimer)
   dataTimer = 0
   anchorUnsub?.()
@@ -1559,6 +1661,108 @@ html[data-rhine='dark'] .rhine-hover-tag {
     color: var(--rhine-accent);
     border-color: var(--rhine-accent);
     background: rgba(166, 125, 72, .08);
+  }
+}
+.rhine-stage__reinit {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  margin-left: 2px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+  transition: color 150ms ease;
+  &:hover { color: var(--rhine-accent); }
+}
+.rhine-micro-player {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 8px;
+  margin-right: 2px;
+  border-right: 1px solid rgba(var(--rhine-ink-rgb), .18);
+}
+.rhine-micro-player__btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--rhine-ink);
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color 150ms ease;
+  &:hover:not(:disabled) { color: var(--rhine-accent); }
+  &:disabled { opacity: .35; cursor: default; }
+}
+.rhine-lane1-switcher {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+}
+.rhine-lane1-pill {
+  appearance: none;
+  border: 0;
+  border-bottom: 1px solid rgba(var(--rhine-ink-rgb), .32);
+  background: transparent;
+  color: var(--rhine-ink);
+  font: inherit;
+  padding: 0 2px 1px 0;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  cursor: pointer;
+  transition: color 150ms ease, border-color 150ms ease;
+  i { font-style: normal; font-size: 10px; color: var(--rhine-muted); }
+  &:hover { color: var(--rhine-accent); border-bottom-color: var(--rhine-accent); }
+}
+.rhine-lane1-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 10px);
+  z-index: 20;
+  min-width: 196px;
+  max-height: 240px;
+  overflow-y: auto;
+  background: rgba(var(--rhine-panel-rgb), .96);
+  border: 1px solid var(--rhine-line);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, .16);
+  padding: 4px 0;
+  pointer-events: auto;
+}
+.rhine-lane1-menu__item {
+  appearance: none;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--rhine-ink);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 7px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+  em {
+    font-style: normal;
+    font-size: 9px;
+    font-variant-numeric: tabular-nums;
+    color: var(--rhine-muted);
+  }
+  &:hover { background: rgba(var(--rhine-ink-rgb), .06); }
+  &.is-active {
+    background: var(--rhine-ink);
+    color: var(--rhine-paper);
+    em { color: var(--rhine-paper); opacity: .75; }
   }
 }
 .rhine-stage__now {
