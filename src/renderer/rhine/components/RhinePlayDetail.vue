@@ -720,7 +720,7 @@ onBeforeUnmount(() => {
 
 .rhine-detail {
   --rhine-detail-pad-x: 46px;
-  --rhine-detail-title: clamp(30px, 3.2vw, 48px);
+  --rhine-detail-title: clamp(28px, 3.2vw, 48px);
   --rhine-detail-paper: var(--rhine-paper);
   --rhine-detail-redact: #1b1e19;
   position: absolute;
@@ -813,7 +813,7 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
   position: relative;
   z-index: 4;
   flex: none;
-  height: 66px;
+  height: clamp(64px, 4.8vw, 76px);
   padding: 0 116px 0 26px;
   display: flex;
   align-items: center;
@@ -929,7 +929,7 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 47%) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 48%) minmax(0, 1fr);
 }
 .rhine-detail__stage {
   position: relative;
@@ -1156,7 +1156,7 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
   position: relative;
   min-width: 0;
   min-height: 0;
-  padding: 6px 38px 10px 8px;
+  padding: 6px 38px 12px max(28px, 2.2vw);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1210,7 +1210,7 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
   gap: 10px;
   margin-top: 10px;
   min-width: 0;
-  font-size: 14px;
+  font-size: clamp(13px, 1.15vw, 18px);
   line-height: 1.3;
 }
 .rhine-doc__singer {
@@ -1251,7 +1251,7 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
   min-width: 0;
   dt {
     margin: 0;
-    font-size: 8.5px;
+    font-size: clamp(9.5px, .72vw, 12px);
     font-weight: 500;
     letter-spacing: 1.4px;
     line-height: 1.3;
@@ -1260,7 +1260,7 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
   }
   dd {
     margin: 5px 0 0;
-    font-size: 12.5px;
+    font-size: clamp(13px, 1.05vw, 16px);
     font-weight: 500;
     line-height: 1.35;
     color: var(--rhine-ink);
@@ -1306,7 +1306,7 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
   background: transparent;
   color: var(--rhine-muted);
   font-family: var(--rhine-font);
-  font-size: 11.5px;
+  font-size: clamp(11px, .85vw, 14px);
   font-weight: 500;
   line-height: 1;
   letter-spacing: .4px;
@@ -1375,7 +1375,7 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
   flex: 1 1 auto;
   min-height: 0;
   height: 100%;
-  --playDetail-lrc-font-size: 15px;
+  --playDetail-lrc-font-size: clamp(14px, 1.1vw, 17px);
   --color-primary-dark-200: var(--rhine-ink);
   --color-450: var(--rhine-muted);
 }
@@ -1389,15 +1389,15 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
 .rhine-detail__lyric .lyric {
   text-align: left;
   height: 100%;
-  -webkit-mask-image: linear-gradient(transparent 0%, #fff 12%, #fff 86%, transparent 100%);
+  -webkit-mask-image: linear-gradient(transparent 0%, #fff 14%, #fff 84%, transparent 100%);
 }
 .rhine-detail__lyric .lyric .line-content {
   text-align: left;
-  padding: 5px 2px;
-  line-height: 1.35;
+  padding: 6px 2px;
+  line-height: 1.4;
   color: var(--rhine-muted);
-  opacity: .72;
-  font-size: 14px;
+  opacity: .74;
+  font-size: clamp(14px, 1.1vw, 17px);
   letter-spacing: .02em;
   transition: color .2s ease, opacity .2s ease, font-size .2s ease;
 }
@@ -1405,7 +1405,8 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
 .rhine-detail__lyric .lyric .line-content.line-mode.active {
   color: var(--rhine-ink) !important;
   opacity: 1;
-  font-weight: 600;
+  font-size: clamp(16px, 1.3vw, 21px);
+  font-weight: 700;
 }
 .rhine-detail__lyric .lyric .line-content.active .font-lrc,
 .rhine-detail__lyric .lyric .line-content.line-mode.active .font-lrc {

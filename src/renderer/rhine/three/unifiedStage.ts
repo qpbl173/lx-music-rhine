@@ -49,7 +49,7 @@ const OVERVIEW_ELEVATION = THREE.MathUtils.degToRad(19)
 const OVERVIEW_DISTANCE = 140
 const DETAIL_DISTANCE = 72
 const OVERVIEW_SPAN = 7.33
-const DETAIL_SPAN = 5.9
+const DETAIL_SPAN = 6.4
 const OVERVIEW_DIR = new THREE.Vector3(
   -Math.sin(OVERVIEW_YAW) * Math.cos(OVERVIEW_ELEVATION),
   Math.sin(OVERVIEW_ELEVATION),
@@ -331,6 +331,7 @@ export class RhineUnifiedStage {
   private readonly container: HTMLElement
   private readonly options: UnifiedStageOptions
   private readonly renderer: THREE.WebGLRenderer
+  private readonly composerTarget: THREE.WebGLRenderTarget
   private readonly composer: EffectComposer
   private readonly ao: SharedDepthAO
   private readonly bokeh: SharedDepthBokeh
@@ -516,8 +517,10 @@ export class RhineUnifiedStage {
     this.height = Math.max(1, container.clientHeight)
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' })
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75))
+    const initDpr = Math.min(window.devicePixelRatio || 1, 2)
+    this.renderer.setPixelRatio(initDpr)
     this.renderer.setSize(this.width, this.height, false)
+    this.renderer.transmissionResolutionScale = 1.0
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.autoUpdate = false
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
@@ -544,7 +547,13 @@ export class RhineUnifiedStage {
     this.scene.fog = new THREE.Fog('#eae5e1', 145, 165)
     this.camera = new THREE.PerspectiveCamera(OVERVIEW_FOV_INIT, this.width / this.height, 5, 300)
 
-    this.composer = new EffectComposer(this.renderer)
+    const msaaSamples = this.renderer.capabilities.isWebGL2 ? 4 : 0
+    this.composerTarget = new THREE.WebGLRenderTarget(
+      Math.max(1, Math.floor(this.width * initDpr)),
+      Math.max(1, Math.floor(this.height * initDpr)),
+      { type: THREE.HalfFloatType, samples: msaaSamples },
+    )
+    this.composer = new EffectComposer(this.renderer, this.composerTarget)
     this.composer.addPass(new RenderPass(this.scene, this.camera))
     this.ao = new SharedDepthAO(this.scene, this.camera, this.width, this.height, 32)
     this.ao.kernelRadius = 0.40
@@ -558,11 +567,12 @@ export class RhineUnifiedStage {
       () => this.ao,
     )
     this.composer.addPass(this.bokeh)
+    this.output = new OutputPass()
+    this.composer.addPass(this.output)
+    // Run SMAA after OutputPass so edge detection operates in sRGB space.
     this.smaa = new SMAAPass()
     this.smaa.enabled = true
     this.composer.addPass(this.smaa)
-    this.output = new OutputPass()
-    this.composer.addPass(this.output)
 
     this.keyLight = createArchiveLighting(this.renderer, this.scene)
     this.keyLight.castShadow = true
@@ -589,10 +599,10 @@ export class RhineUnifiedStage {
     this.hero.name = 'archive-hero'
     this.scene.add(this.hero)
 
-    this.heroCanvas.width = 1024
-    this.heroCanvas.height = 736
-    this.labelCanvas.width = 1024
-    this.labelCanvas.height = 440
+    this.heroCanvas.width = 2048
+    this.heroCanvas.height = 1472
+    this.labelCanvas.width = 1536
+    this.labelCanvas.height = 660
     drawArchiveLabel(this.labelCanvas, this.info)
     drawCoverSubstrate(this.heroCanvas, this.info)
 
@@ -695,9 +705,13 @@ export class RhineUnifiedStage {
   }
 
   private addHeroOverlays() {
+    const maxAnisotropy = this.renderer.capabilities.getMaxAnisotropy()
     this.labelTexture = new THREE.CanvasTexture(this.labelCanvas)
     this.labelTexture.colorSpace = THREE.SRGBColorSpace
-    this.labelTexture.anisotropy = this.renderer.capabilities.getMaxAnisotropy()
+    this.labelTexture.generateMipmaps = true
+    this.labelTexture.minFilter = THREE.LinearMipmapLinearFilter
+    this.labelTexture.magFilter = THREE.LinearFilter
+    this.labelTexture.anisotropy = maxAnisotropy
     this.textureSet.add(this.labelTexture)
     this.labelMat = new THREE.MeshBasicMaterial({
       map: this.labelTexture,
@@ -716,7 +730,10 @@ export class RhineUnifiedStage {
 
     this.coverTexture = new THREE.CanvasTexture(this.heroCanvas)
     this.coverTexture.colorSpace = THREE.SRGBColorSpace
-    this.coverTexture.anisotropy = this.renderer.capabilities.getMaxAnisotropy()
+    this.coverTexture.generateMipmaps = true
+    this.coverTexture.minFilter = THREE.LinearMipmapLinearFilter
+    this.coverTexture.magFilter = THREE.LinearFilter
+    this.coverTexture.anisotropy = maxAnisotropy
     this.textureSet.add(this.coverTexture)
     this.coverMaterial = new THREE.MeshStandardMaterial({
       map: this.coverTexture,
@@ -1091,7 +1108,7 @@ export class RhineUnifiedStage {
     if (this.disposed) return
     const width = Math.max(1, this.container.clientWidth)
     const height = Math.max(1, this.container.clientHeight)
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5)
+    const dpr = Math.min(window.devicePixelRatio || 1, 2)
     this.width = width
     this.height = height
     this.renderer.setPixelRatio(dpr)
@@ -1384,11 +1401,18 @@ export class RhineUnifiedStage {
 
   private renderFrame() {
     const d = smooth(clamp01(this.detail.value))
-    this.focalPoint.copy(this.heroCenter).applyMatrix4(this.camera.matrixWorldInverse)
-    const bokehUniforms = this.bokeh.uniforms as Record<string, { value: number }>
-    bokehUniforms.focus.value = -this.focalPoint.z
-    // Crisp hero card in detail mode, cinematic soft depth-of-field in overview.
-    bokehUniforms.aperture.value = THREE.MathUtils.lerp(0.00055, 0.00008, d)
+    // Disable Bokeh completely in detail view for pixel-sharp cover & glass edges.
+    const wantBokeh = d < 0.92
+    if (this.bokeh.enabled !== wantBokeh) {
+      this.bokeh.enabled = wantBokeh
+      this.ao.setSharing(this.ao.enabled && wantBokeh)
+    }
+    if (wantBokeh) {
+      this.focalPoint.copy(this.heroCenter).applyMatrix4(this.camera.matrixWorldInverse)
+      const bokehUniforms = this.bokeh.uniforms as Record<string, { value: number }>
+      bokehUniforms.focus.value = -this.focalPoint.z
+      bokehUniforms.aperture.value = THREE.MathUtils.lerp(0.00055, 0.00008, d)
+    }
     this.composer.render()
   }
 
@@ -1477,9 +1501,10 @@ export class RhineUnifiedStage {
       this.ovPos.y -= this.pointer.y * 0.12
     }
 
-    // Detail framing: long-lens push-in (140 → 72, span 7.33 → 5.9), hero on left.
-    const baseDetailSpan = Math.max(DETAIL_SPAN, DETAIL_SPAN * (16 / 9) / aspect)
-    const detailX = compact ? 0.27 : 550 / 1920
+    // Detail framing: clamp hero width strictly <= 42% of viewport (safe channel before 50% doc text).
+    const minSpanForWidth = 5.4 / (0.42 * aspect)
+    const baseDetailSpan = Math.max(DETAIL_SPAN, minSpanForWidth)
+    const detailX = compact ? 0.235 : 0.24
     this.viewDir.copy(DETAIL_DIR)
     this.rightVec.crossVectors(this.upVec, this.viewDir).normalize()
     const detailShiftX = (0.5 - detailX) * baseDetailSpan * aspect
@@ -2024,6 +2049,7 @@ export class RhineUnifiedStage {
       outgoing: this.outgoing.length,
       dragging: this.holdingArchive,
       momentum: this.archiveMomentum?.motion.phase ?? 'idle',
+      msaaSamples: this.composerTarget.samples,
     })
   }
 
@@ -2067,6 +2093,7 @@ export class RhineUnifiedStage {
     this.smaa.dispose()
     this.output.dispose()
     this.composer.dispose()
+    this.composerTarget.dispose()
     this.renderer.dispose()
     this.renderer.forceContextLoss()
     canvas.remove()

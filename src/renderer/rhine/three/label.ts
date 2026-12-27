@@ -27,11 +27,12 @@ export function drawArchiveLabel(
 ) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
-  const W = canvas.width
-  const H = canvas.height
+  const W = 1024
+  const H = 440
   const ink = '#1d2223'
   const muted = '#5c5d55'
   ctx.save()
+  ctx.scale(canvas.width / W, canvas.height / H)
   ctx.fillStyle = '#e5e2d9'
   ctx.fillRect(0, 0, W, H)
   // Paper grain lines
@@ -115,25 +116,48 @@ export function drawArchiveLabel(
 const coverCache = new Map<string, Promise<HTMLImageElement | null>>()
 const coverLoaded = new Map<string, HTMLImageElement | null>()
 
+function upgradeCoverUrl(url: string): string | null {
+  // Kuwo low-res album covers: /star/albumcover/120/ -> /500/
+  if (/star\/albumcover\/(100|120|150|240)\//i.test(url)) {
+    return url.replace(/star\/albumcover\/(100|120|150|240)\//i, 'star/albumcover/500/')
+  }
+  // NetEase low-res thumbnails: ?param=130y130 -> ?param=1000y1000
+  if (/[?&]param=\d+y\d+/i.test(url)) {
+    const upgraded = url.replace(/([?&]param=)\d+y\d+/i, '$11000y1000')
+    return upgraded !== url ? upgraded : null
+  }
+  return null
+}
+
+async function loadImageOnce(src: string): Promise<HTMLImageElement | null> {
+  return new Promise<HTMLImageElement | null>((resolve) => {
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+    img.decoding = 'async'
+    img.onload = () => { resolve(img) }
+    img.onerror = () => { resolve(null) }
+    img.src = src
+  })
+}
+
 export async function loadCover(url?: string | null): Promise<HTMLImageElement | null> {
   if (!url) return Promise.resolve(null)
   if (coverLoaded.has(url)) return coverLoaded.get(url) ?? null
   let task = coverCache.get(url)
   if (!task) {
-    task = new Promise<HTMLImageElement | null>((resolve) => {
-      const img = new Image()
-      img.crossOrigin = 'anonymous'
-      img.decoding = 'async'
-      img.onload = () => {
-        coverLoaded.set(url, img)
-        resolve(img)
+    task = (async() => {
+      const hdUrl = upgradeCoverUrl(url)
+      if (hdUrl && hdUrl !== url) {
+        const hdImg = await loadImageOnce(hdUrl)
+        if (hdImg && hdImg.naturalWidth > 0) {
+          coverLoaded.set(url, hdImg)
+          return hdImg
+        }
       }
-      img.onerror = () => {
-        coverLoaded.set(url, null)
-        resolve(null)
-      }
-      img.src = url
-    })
+      const img = await loadImageOnce(url)
+      coverLoaded.set(url, img)
+      return img
+    })()
     coverCache.set(url, task)
   }
   return task

@@ -195,7 +195,7 @@ export function prepareArchiveMaterial(
       )
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <roughnessmap_fragment>',
-        `#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(0.28, ${FROSTED_ROUGHNESS}, archiveQuality), 0.025, glassRevealAtHeight(archiveClarity, vArchiveHeight));`,
+        `#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(0.28, ${FROSTED_ROUGHNESS}, archiveQuality), 0.008, glassRevealAtHeight(archiveClarity, vArchiveHeight));`,
       )
     }
     mat.customProgramCacheKey = () => `rhine-archive-glass-${name}`
@@ -210,7 +210,8 @@ export function prepareArchiveMaterial(
 
 export function applyGlassClarity(mat: THREE.MeshPhysicalMaterial, name: string, clarity: number) {
   if (name !== GLASS_SURFACE) return
-  mat.thickness = THREE.MathUtils.lerp(0.12, 0.018, clarity)
+  mat.thickness = THREE.MathUtils.lerp(0.12, 0.008, clarity)
+  mat.roughness = THREE.MathUtils.lerp(0.21, 0.008, clarity)
   mat.transmission = THREE.MathUtils.lerp(0.9, 0.985, clarity)
-  mat.attenuationDistance = THREE.MathUtils.lerp(2, 8, clarity)
+  mat.attenuationDistance = THREE.MathUtils.lerp(2, 10, clarity)
 }
