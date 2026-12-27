@@ -4,7 +4,7 @@ import assemblyUrl from './assets/archive-assembly.glb'
 import { damp, loadGlb } from './glb'
 import { createArchiveLighting, themeEnvironment } from './lighting'
 import { applyGlassClarity, prepareArchiveMaterial, type ArchiveUniforms } from './optics'
-import { drawArchiveLabel, loadCover, type ArchiveTrackInfo } from './label'
+import { drawArchiveLabel, drawCoverSubstrate, loadCover, type ArchiveTrackInfo } from './label'
 
 export const ASSEMBLY_PARTS = [
   { id: 'fasteners', label: '紧固件', en: 'FASTENERS', depth: 2.75 },
@@ -120,6 +120,10 @@ export class ArchiveViewerStage {
   private readonly controls: OrbitControls
   private model: THREE.Group | null = null
   private labelTexture: THREE.CanvasTexture | null = null
+  private coverTexture: THREE.CanvasTexture | null = null
+  private coverMaterial: THREE.MeshStandardMaterial | null = null
+  private readonly coverLight = new THREE.Color('#ffffff')
+  private readonly coverDark = new THREE.Color('#6f7a7d')
   private readonly groups = new Map<string, THREE.Group>()
   private entries: ViewerMeshEntry[] = []
   private readonly partDepths = new Map<string, number>()
@@ -261,7 +265,10 @@ export class ArchiveViewerStage {
         })
       })
       model.position.set(0, -1.85, -0.06)
-      if (this.options.label) this.attachLabel(model, this.options.label)
+      if (this.options.label) {
+        this.attachLabel(model, this.options.label)
+        this.attachCoverSubstrate(model, this.options.label)
+      }
       this.scene.add(model)
       this.model = model
       this.loaded = true
@@ -297,6 +304,40 @@ export class ArchiveViewerStage {
       if (this.disposed || !image) return
       drawArchiveLabel(canvas, info, image)
       texture.needsUpdate = true
+    })
+  }
+
+  /**
+   * Album-cover substrate inside the assembly. Added to the `substrate` group so
+   * it separates with the information plate when exploded. Sits in front of the
+   * diffuser/ceramic back plate and behind every optical ring surface.
+   */
+  private attachCoverSubstrate(model: THREE.Group, info: ArchiveTrackInfo) {
+    const canvas = document.createElement('canvas')
+    canvas.width = 1024
+    canvas.height = 736
+    drawCoverSubstrate(canvas, info)
+    const texture = new THREE.CanvasTexture(canvas)
+    texture.colorSpace = THREE.SRGBColorSpace
+    texture.anisotropy = this.renderer.capabilities.getMaxAnisotropy()
+    this.coverTexture = texture
+    const mat = new THREE.MeshStandardMaterial({
+      map: texture,
+      color: '#ffffff',
+      roughness: 0.9,
+      metalness: 0,
+      side: THREE.FrontSide,
+    })
+    this.coverMaterial = mat
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(4.34, 3.12), mat)
+    plane.position.set(0, 1.86, -0.004)
+    plane.name = 'RhineViewerCoverSubstrate'
+    plane.receiveShadow = true
+    ;(this.groups.get('substrate') ?? model).add(plane)
+    void loadCover(info.coverUrl).then((image) => {
+      if (this.disposed || !this.coverTexture) return
+      drawCoverSubstrate(canvas, info, image)
+      this.coverTexture.needsUpdate = true
     })
   }
 
@@ -426,6 +467,7 @@ export class ArchiveViewerStage {
     }
     themeEnvironment(this.scene, this.renderer, this.themeCurrent)
     for (const entry of this.entries) entry.themeAmount.value = this.themeCurrent
+    this.coverMaterial?.color.copy(this.coverLight).lerp(this.coverDark, this.themeCurrent)
 
     damp(this.clarity, this.targetClarity, 8, dt)
     if (Math.abs(this.clarity.value - this.targetClarity) < 0.0001 && Math.abs(this.clarity.velocity) < 0.001) {
@@ -521,6 +563,10 @@ export class ArchiveViewerStage {
     this.scene.environment = null
     this.labelTexture?.dispose()
     this.labelTexture = null
+    this.coverTexture?.dispose()
+    this.coverTexture = null
+    this.coverMaterial?.dispose()
+    this.coverMaterial = null
     this.renderer.dispose()
     this.renderer.forceContextLoss()
     canvas.remove()

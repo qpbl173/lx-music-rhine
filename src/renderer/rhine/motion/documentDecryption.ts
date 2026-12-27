@@ -6,23 +6,37 @@ interface Cover {
   order: number
 }
 
+const DECRYPT_DURATION = 0.95
+const HARD_FALLBACK_MS = 1400
+const SETTLE_ON_BLUR_SECONDS = 0.58
+
 /**
  * Decorative redaction bars over the archive document text, revealed line by
  * line once the frosted glass starts turning clear (clarity > 0).
- * Ported from RhineLabUI `document-decryption.ts` (MIT, LBEILC).
+ * Ported from RhineLabUI `document-decryption.ts` (MIT, LBEILC), extended with
+ * an independent clock + hard 1.4s fallback so a paused WebGL loop (window
+ * blur, visibility change, dropped frame) can never strand a black bar on text.
  */
 export class DocumentDecryption {
   private root: HTMLElement | null = null
   private covers: Cover[] = []
   private started: number | null = null
   private progress = 0
+  private reduced = false
+  private tickTimer = 0
+  private hardTimer = 0
+  private listenersBound = false
 
   reset(root: HTMLElement, clear: boolean) {
+    this.clearTimers()
     this.remove()
     this.root = root
     this.started = null
     this.progress = clear ? 1 : 0
+    this.reduced = false
+    this.bindWindowSettle()
     this.refresh()
+    if (clear) this.remove()
   }
 
   refresh() {
@@ -78,25 +92,81 @@ export class DocumentDecryption {
   /** `now` is in seconds (performance.now() / 1000). */
   update(now: number, frame: DecryptionFrame, reduced: boolean) {
     if (!this.root || this.progress === 1) return
-    if (reduced) this.progress = 1
-    else {
-      if (this.started === null && frame.clarity > 0) this.started = now
-      if (this.started !== null) {
-        this.progress = Math.min(1, Math.max(0, (now - this.started) / 0.95))
-      }
+    this.reduced = reduced
+    if (reduced) {
+      this.finish()
+      return
     }
-    if (this.progress === 1) this.remove()
-    else if (this.started !== null) this.paint()
+    if (this.started === null && frame.clarity > 0) this.start(now)
+    if (this.started !== null) this.advance(now)
+  }
+
+  /**
+   * Called from window blur/focus. If the reveal has already had time to play
+   * (or the clock says it is done), snap it closed immediately so returning to
+   * the window never shows a half-erased bar.
+   */
+  settle(now = performance.now() / 1000) {
+    if (!this.root || this.progress === 1 || this.started === null) return
+    if (now - this.started >= SETTLE_ON_BLUR_SECONDS) this.finish()
   }
 
   finish() {
     this.progress = 1
+    this.clearTimers()
     this.remove()
   }
 
   destroy() {
+    this.clearTimers()
+    this.unbindWindowSettle()
     this.remove()
     this.root = null
+    this.started = null
+  }
+
+  private start(now: number) {
+    this.started = now
+    this.clearTimers()
+    // Independent lightweight advance: survives a paused WebGL rAF loop.
+    this.tickTimer = window.setInterval(() => {
+      this.advance(performance.now() / 1000)
+    }, 40)
+    // Hard safety net: never allow redaction bars to outlive 1.4s.
+    this.hardTimer = window.setTimeout(() => { this.finish() }, HARD_FALLBACK_MS)
+  }
+
+  private advance(now: number) {
+    if (this.started === null || this.progress === 1) return
+    this.progress = Math.min(1, Math.max(0, (now - this.started) / DECRYPT_DURATION))
+    if (this.progress >= 1 || this.reduced) this.finish()
+    else this.paint()
+  }
+
+  private clearTimers() {
+    if (this.tickTimer) {
+      window.clearInterval(this.tickTimer)
+      this.tickTimer = 0
+    }
+    if (this.hardTimer) {
+      window.clearTimeout(this.hardTimer)
+      this.hardTimer = 0
+    }
+  }
+
+  private readonly onWindowSettle = () => { this.settle() }
+  private bindWindowSettle() {
+    if (this.listenersBound) return
+    this.listenersBound = true
+    window.addEventListener('blur', this.onWindowSettle)
+    window.addEventListener('focus', this.onWindowSettle)
+  }
+
+  private unbindWindowSettle() {
+    if (!this.listenersBound) return
+    this.listenersBound = false
+    window.removeEventListener('blur', this.onWindowSettle)
+    window.removeEventListener('focus', this.onWindowSettle)
   }
 
   private paint() {

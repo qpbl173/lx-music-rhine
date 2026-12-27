@@ -3,7 +3,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onBeforeUnmount, watch, computed } from '@common/utils/vueTools'
+import { ref, onMounted, onBeforeUnmount, watch, computed, nextTick } from '@common/utils/vueTools'
 import { createRollingNumber } from '@kitlangton/rolling-number'
 import '@kitlangton/rolling-number/styles.css'
 
@@ -16,11 +16,25 @@ const props = defineProps({
 
 const host = ref(null)
 let controller = null
+let mounted = false
+let rebuildTimer = 0
+let resizeObserver = null
+let parentSignature = ''
+let fontListenerBound = false
 
 const ariaLabel = computed(() => String(Math.max(0, Math.round(props.value))).padStart(props.digits, '0'))
 
-onMounted(() => {
-  if (!host.value) return
+/**
+ * rolling-number measures the slot width using the *current* computed font.
+ * MiSans loads asynchronously and window resizes change the clamp() font size,
+ * so the controller must be rebuilt after fonts / sizes settle — otherwise the
+ * mask clips the wider glyph (the Phase 3A `NO.005` truncation bug).
+ */
+function rebuild() {
+  if (!mounted || !host.value) return
+  const previous = controller
+  controller = null
+  try { previous?.destroy() } catch { /* ignore stale controller */ }
   controller = createRollingNumber(host.value, {
     value: props.value,
     duration: props.duration,
@@ -30,16 +44,76 @@ onMounted(() => {
     format: { minimumIntegerDigits: props.digits, useGrouping: false },
   })
   controller.finish()
+}
+
+function scheduleRebuild() {
+  if (!mounted) return
+  window.clearTimeout(rebuildTimer)
+  rebuildTimer = window.setTimeout(() => {
+    rebuildTimer = 0
+    parentSignature = ''
+    void nextTick(rebuild)
+  }, 40)
+}
+
+function readParentSignature() {
+  const parent = host.value?.parentElement
+  if (!parent) return ''
+  const style = window.getComputedStyle(parent)
+  return `${parent.clientWidth}x${parent.clientHeight}|${style.fontSize}|${style.fontFamily}`
+}
+
+function onFontsChanged() {
+  scheduleRebuild()
+}
+
+onMounted(() => {
+  if (!host.value) return
+  mounted = true
+  rebuild()
+  parentSignature = readParentSignature()
+
+  if (document.fonts) {
+    if (!fontListenerBound) {
+      document.fonts.addEventListener?.('loadingdone', onFontsChanged)
+      fontListenerBound = true
+    }
+    void document.fonts.ready?.then(() => {
+      if (mounted) scheduleRebuild()
+    })
+  }
+  if (typeof ResizeObserver !== 'undefined' && host.value.parentElement) {
+    resizeObserver = new ResizeObserver(() => {
+      if (readParentSignature() !== parentSignature) scheduleRebuild()
+    })
+    resizeObserver.observe(host.value.parentElement)
+  }
+  window.addEventListener('resize', scheduleRebuild)
 })
 
 watch(() => props.value, (value) => {
-  if (!controller) return
+  if (!controller) {
+    if (mounted) rebuild()
+    return
+  }
   controller.update({ value, direction: 'up', animated: props.animated })
   if (!props.animated) controller.finish()
 })
 
+watch(() => props.digits, () => { scheduleRebuild() })
+watch(() => props.duration, () => { scheduleRebuild() })
+
 onBeforeUnmount(() => {
-  controller?.destroy()
+  mounted = false
+  window.clearTimeout(rebuildTimer)
+  if (fontListenerBound) {
+    document.fonts?.removeEventListener?.('loadingdone', onFontsChanged)
+    fontListenerBound = false
+  }
+  resizeObserver?.disconnect()
+  resizeObserver = null
+  window.removeEventListener('resize', scheduleRebuild)
+  try { controller?.destroy() } catch { /* ignore */ }
   controller = null
 })
 </script>
@@ -48,7 +122,19 @@ onBeforeUnmount(() => {
 .host {
   display: inline-block;
   line-height: 1;
+  letter-spacing: 0;
   font-variant-numeric: tabular-nums;
   vertical-align: baseline;
+  white-space: nowrap;
+
+  :global(.rn-root) {
+    letter-spacing: 0;
+    white-space: pre;
+  }
+  :global(.rn-slot) {
+    padding-inline: 0.16em;
+    margin-inline-start: -0.16em;
+    margin-inline-end: -0.01em;
+  }
 }
 </style>

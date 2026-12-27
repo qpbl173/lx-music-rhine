@@ -4,9 +4,9 @@
 
 - 主仓库：`lx-music-desktop`（上游 `lyswhut/lx-music-desktop`，基线 `v2.12.7`）
 - 只读参考库：`RhineLabUI`（`LBEILC/RhineLabUI`，**严禁修改其中任何文件**，只读其规范、源码与资产）
-- 当前阶段：**Phase 3A（3D 底座 + 播放详情页高保真复刻 + 亮色默认）**。范围内：`src/renderer/rhine/three/` 3D 底座与资产、`PlayDetail` 在 `html[data-rhine]` 下的图 3 复刻版（关闭 Rhine 时 100% 原版）、`rhine` 偏好默认亮色与迁移、顶栏 `RHINE LAB` 标识、开启 Rhine 时隐藏原生设置页换色入口、E-001 单行 `webgl: true`。Phase 3A **仍冻结**：`base/{Menu,Popup}`、`material/Modal.vue`、`plugins/Dialog/`、`VirtualizedList.vue`、`src/main/`（E-001 单行除外）、`src/common/`、`core/`、`store/`、`event/`、`src/renderer-lyric/`。
-- Phase 3B（下轮）：主界面 3D 透明档案盒循环阵列 + 镜头无缝进出详情 + `ARCHIVE INDEX` 2D 浮层。
-- 历史阶段：Phase 0 + Phase 1（建库、立规、架构测绘，commit `7a907da`）；Phase 2（2D 设计底座 + 主壳层，commit `6a7f0ac`）。
+- 当前阶段：**Phase 3B（唯一持久 3D 主舞台循环阵列 + 1→2 级无缝镜头转场 + 专辑封面磨砂基板 + ARCHIVE INDEX 2D 曲库抽屉）**，Phase 3A 已验收并归档于 commit `ead6a51`。Phase 3B 范围内：`src/renderer/rhine/three/unifiedStage.ts` 唯一持久全屏 3D 舞台（`App.vue` 按需动态挂载）、`rhine/components/{RhineStage,RhineArchiveDrawer}.vue`、`rhine/{archiveData,stageState,stageBridge}.ts`、`RhinePlayDetail.vue` 共享舞台模式、`rhine/three/label.ts` `drawCoverSubstrate` 封面基板（同步 360° 查看器 `viewerStage.ts`）、`rhine.fixed2d` / `rhine.perf2d` 降级开关、`PlayProgress.vue` 单行时间。Phase 3B **仍冻结**：`base/{Menu,Popup}`、`material/Modal.vue`、`plugins/Dialog/`、`VirtualizedList.vue`、`src/main/`（E-001 单行除外）、`src/common/`、`core/`、`store/`、`event/`、`src/renderer-lyric/`。
+- Phase 4（下轮）：待用户验收 Phase 3B 后下达（候选：精简 HUD 启动条、可选交互音效等）。
+- 历史阶段：Phase 0 + Phase 1（建库、立规、架构测绘，commit `7a907da`）；Phase 2（2D 设计底座 + 主壳层，commit `6a7f0ac`）；Phase 3A（3D 底座 + 播放详情页高保真复刻 + 亮色默认，commit `ead6a51`）。
 
 ---
 
@@ -60,16 +60,17 @@
 
 ---
 
-## 三、已拍板的产品决策（2026-12-27 Phase 1 验收会立，Phase 3A 修订）
+## 三、已拍板的产品决策（2026-12-27 Phase 1 验收会立，Phase 3A / 3B 修订）
 
 | 编号 | 决策 | 内容与约束 |
 | --- | --- | --- |
-| A2（原 A1 升级） | 3D 使用范围 | 主界面 3D 透明档案盒循环阵列（Phase 3B）+ 播放详情页 3D 双环透明封套与 360° 拆解查看器（Phase 3A）；同时保留「纯 2D / 超级性能模式」一键降级开关；歌单 / 搜索 / 榜单仍保持高性能 2D 虚拟列表。 |
+| A2（原 A1 升级，**已落地**） | 3D 使用范围 | 主界面 3D 透明档案盒循环阵列（Phase 3B 已落地：`RhineUnifiedStage` 单一持久场景 + 5 列 × 8 槽循环阵列 + 1→2 级卡片竖直升起镜头无缝转场）+ 播放详情页 3D 双环透明封套与 360° 拆解查看器（Phase 3A 已落地）；左侧封面基板大幅铺入专辑封面（磨砂 ↔ 清晰连续插值，360° 查看器「信息基板」层同步）；同时保留「纯 2D / 超级性能模式」与「固定 2D 曲库」一键降级；歌单 / 搜索 / 榜单仍保持高性能 2D 虚拟列表。 |
 | B1 | WebGL 开关（**已落地**） | 见例外登记 E-001：`src/main/modules/winMain/main.ts` 仅 `webgl: false → true` 一行，已于 Phase 3A 落地。 |
 | C1 | 启动动画 | 日常启动采用 ≤1.8s 的精简 HUD 启动条（Phase 5 实现）；完整开场动画放进设置中作为手动重播入口。 |
 | D2（原 D1 修订） | 默认外观 | 默认启用**亮色**（暖灰白底 `#eae5e1`），对齐 RhineLabUI 图 1 / 图 3 招牌视觉；暗色模式保留一键切换并同样高标准实现。Phase 2 遗留的 `rhine.appearance` 旧值通过版本号一次性迁移到亮色默认，之后用户手动切换正常持久化。 |
 | E1 | 皮肤开关 | Rhine 作为独立皮肤开关：`html[data-rhine="dark" \| "light"]`；关闭时移除该属性即 **100% 回到 LX 原版**（所有 Rhine 规则必须限定在 `html[data-rhine]` 下）；开启 Rhine 时在视觉上隐藏/屏蔽原生换色入口。 |
-| — | 偏好存储 | 同意 `rhine.enabled`（`'1'` / `'0'`）、`rhine.appearance`（`'dark'` / `'light'`）等莱茵专属偏好存入 `localStorage`，不触碰 `src/common/defaultSetting.ts` 与 `config_v2.json`；缺省回退为「开启 + 亮色」。首屏防闪烁由 `src/renderer/index.html` 内联脚本在渲染前挂载 `data-rhine`。 |
+| — | 偏好存储 | 同意 `rhine.enabled`（`'1'` / `'0'`）、`rhine.appearance`（`'dark'` / `'light'`）、`rhine.perf2d`（纯 2D / 超级性能）、`rhine.fixed2d`（固定 2D 曲库）、`rhine.prefsVersion` 等莱茵专属偏好存入 `localStorage`，不触碰 `src/common/defaultSetting.ts` 与 `config_v2.json`；缺省回退为「开启 + 亮色」。首屏防闪烁由 `src/renderer/index.html` 内联脚本在渲染前挂载 `data-rhine`。 |
+| — | 主舞台与 2D 抽屉（Phase 3B 落地） | 唯一持久全屏 3D 舞台 `RhineUnifiedStage` 由 `App.vue` 在 `html[data-rhine]` 且非纯 2D / 固定 2D 时动态挂载，整个窗口共享一个 WebGLRenderer / Scene / Camera；一级 5 列（试听与最近 / 我的收藏 / 推荐歌单 / 热门榜单 / 搜索档案）× 8 槽循环映射真实 LX 数据；`ARCHIVE INDEX` 抽屉（300ms 入场 / 200ms 退出）复用真实 `#left/#right` 壳层与全部既有 2D 路由，抽屉期间主舞台暂停；`/`、`←/→/↑/↓`、`Enter`、`Esc` 仅在 3D 阵列舞台且无输入焦点 / 菜单 / 弹窗 / 抽屉时接管；`blur` / `visibilitychange hidden` / 最小化 / 抽屉 / 360° 查看器 / 纯 2D / 固定 2D / 关闭 Rhine 时主舞台 rAF 必须暂停或销毁，关闭 Rhine 后零 WebGL 残留。 |
 | — | 新增依赖（Phase 3A 批准） | `three`（`^0.183.0`）、`@types/three`、`@kitlangton/rolling-number`（`0.4.1`，需一并核对并移植 `RhineLabUI/scripts/patch-rolling-number.mjs` 的补丁与 MIT 许可声明）。 |
 
 ---

@@ -194,16 +194,33 @@ export default {
 
 /* ---------- Rhine skin: 2px hairline progress (scoped; off = untouched) ---------- */
 :global(html[data-rhine]) .timeContent {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
   color: var(--rhine-muted);
   font-family: var(--rhine-font);
   font-size: 12px;
-  letter-spacing: .06em;
+  line-height: 1;
+  letter-spacing: 0;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  > * {
+    flex: none;
+  }
+  :global(.rhine-time),
+  > span {
+    display: inline-block;
+    flex: none;
+    white-space: nowrap;
+    line-height: 1;
+  }
 }
 :global(html[data-rhine]) .timeSep {
-  margin: 0 3px;
+  margin: 0 4px;
   opacity: .55;
+  white-space: nowrap;
 }
 :global(html[data-rhine]) .content {
   &:hover .progress {

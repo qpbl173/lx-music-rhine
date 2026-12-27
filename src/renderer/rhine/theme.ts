@@ -8,6 +8,7 @@ const KEY_ENABLED = 'rhine.enabled'
 const KEY_APPEARANCE = 'rhine.appearance'
 const KEY_VERSION = 'rhine.prefsVersion'
 const KEY_PERF2D = 'rhine.perf2d'
+const KEY_FIXED2D = 'rhine.fixed2d'
 // Phase 3A (D2): default appearance flipped to warm-paper light. Older Phase 2
 // profiles get a one-off migration so the new default actually shows up; any
 // manual toggle afterwards persists normally.
@@ -38,6 +39,8 @@ export const rhineState = reactive({
   appearance: (readStorage(KEY_APPEARANCE) === 'dark' ? 'dark' : 'light') as RhineAppearance,
   // A2: one-click pure-2D / super-performance downgrade (no WebGL context).
   perf2d: readStorage(KEY_PERF2D) === '1',
+  // Phase 3B: pin the full LX 2D library shell instead of the 3D archive array.
+  fixed2d: readStorage(KEY_FIXED2D) === '1',
 })
 
 export function applyRhineDom() {
@@ -46,6 +49,16 @@ export function applyRhineDom() {
   else root.removeAttribute('data-rhine')
   if (rhineState.enabled && rhineState.perf2d) root.setAttribute('data-rhine-perf', '2d')
   else root.removeAttribute('data-rhine-perf')
+  if (rhineState.enabled && rhineState.fixed2d) root.setAttribute('data-rhine-fixed2d', '1')
+  else root.removeAttribute('data-rhine-fixed2d')
+}
+
+export function setRhineFixed2d(value: boolean) {
+  rhineState.fixed2d = value
+}
+
+export function toggleRhineFixed2d() {
+  rhineState.fixed2d = !rhineState.fixed2d
 }
 
 export function setRhinePerf2d(value: boolean) {
@@ -72,10 +85,11 @@ export function toggleRhineAppearance() {
   rhineState.appearance = rhineState.appearance === 'dark' ? 'light' : 'dark'
 }
 
-watch(() => [rhineState.enabled, rhineState.appearance, rhineState.perf2d], () => {
+watch(() => [rhineState.enabled, rhineState.appearance, rhineState.perf2d, rhineState.fixed2d], () => {
   writeStorage(KEY_ENABLED, rhineState.enabled ? '1' : '0')
   writeStorage(KEY_APPEARANCE, rhineState.appearance)
   writeStorage(KEY_PERF2D, rhineState.perf2d ? '1' : '0')
+  writeStorage(KEY_FIXED2D, rhineState.fixed2d ? '1' : '0')
   writeStorage(KEY_VERSION, PREFS_VERSION)
   applyRhineDom()
 }, { flush: 'sync' })

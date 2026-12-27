@@ -88,6 +88,84 @@ html[data-rhine] #player {
   }
 }
 
+/* ---------- Phase 3B: 3D stage owns the window; LX 2D shell becomes the drawer ---------- */
+/* 1) While the unified 3D stage is active (overview / detail / drawer), the real
+   LX 2D shell stays mounted but hidden. visibility keeps its layout & offsetParent
+   intact for menus / popups that teleport to #root. */
+html[data-rhine]:not([data-rhine-fixed2d]):not([data-rhine-perf]):not([data-rhine-stage='drawer']) #left,
+html[data-rhine]:not([data-rhine-fixed2d]):not([data-rhine-perf]):not([data-rhine-stage='drawer']) #right {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 2) ARCHIVE INDEX drawer: the same live #left / #right shell is re-positioned
+   as a warm-paper work sheet above the paused 3D stage (z 32, chrome z 34). */
+html[data-rhine-stage='drawer'] #left,
+html[data-rhine-stage='drawer'] #right {
+  visibility: visible !important;
+  opacity: 1;
+  pointer-events: auto;
+  position: absolute;
+  z-index: 32;
+  top: 72px;
+  bottom: 18px;
+  flex: none;
+  border: 1px solid var(--rhine-line);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, .26);
+  transition: opacity 300ms cubic-bezier(.22, 1, .36, 1), top 300ms cubic-bezier(.22, 1, .36, 1);
+}
+html[data-rhine-stage='drawer'] #left {
+  left: 28px;
+  right: auto;
+  width: 172px;
+  background: var(--rhine-panel);
+  border-right: 1px solid var(--rhine-line);
+}
+html[data-rhine-stage='drawer'] #right {
+  left: 212px;
+  right: 28px;
+  width: auto;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  overflow: hidden;
+}
+html[data-rhine-stage='drawer'][data-rhine-drawer='opening'] #left,
+html[data-rhine-stage='drawer'][data-rhine-drawer='opening'] #right {
+  opacity: 0;
+  top: 84px;
+  transition-duration: 30ms !important;
+}
+html[data-rhine-stage='drawer'][data-rhine-drawer='closing'] #left,
+html[data-rhine-stage='drawer'][data-rhine-drawer='closing'] #right {
+  opacity: 0;
+  top: 80px;
+  pointer-events: none;
+  transition: opacity 200ms cubic-bezier(.4, 0, 1, 1), top 200ms cubic-bezier(.4, 0, 1, 1);
+}
+@media (max-width: 1040px) {
+  html[data-rhine-stage='drawer'] #left {
+    left: 16px;
+    width: 140px;
+    top: 62px;
+    bottom: 12px;
+  }
+  html[data-rhine-stage='drawer'] #right {
+    left: 166px;
+    right: 16px;
+    top: 62px;
+    bottom: 12px;
+  }
+  html[data-rhine-stage='drawer'][data-rhine-drawer='opening'] #left,
+  html[data-rhine-stage='drawer'][data-rhine-drawer='opening'] #right {
+    top: 74px;
+  }
+  html[data-rhine-stage='drawer'][data-rhine-drawer='closing'] #left,
+  html[data-rhine-stage='drawer'][data-rhine-drawer='closing'] #right {
+    top: 70px;
+  }
+}
+
 /* ---------- Generic LX global class touch-ups (scoped to data-rhine) ---------- */
 html[data-rhine] .btn,
 html[data-rhine] .input {

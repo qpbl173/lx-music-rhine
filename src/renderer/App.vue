@@ -12,21 +12,22 @@
     <layout-pact-modal />
     <layout-sync-mode-modal />
     <layout-sync-auth-code-modal />
-    <div v-if="rhineState.enabled" class="rhine-hud" aria-hidden="true">
-      <i class="rhine-hud__c tl" /><i class="rhine-hud__c tr" />
-      <i class="rhine-hud__c bl" /><i class="rhine-hud__c br" />
-      <span class="rhine-hud__rail" />
-    </div>
+    <RhineStage v-if="showStage" />
+    <RhineArchiveDrawer v-if="rhineState.enabled" />
     <layout-play-detail />
   </div>
 </template>
 
 <script setup>
-import { onMounted } from '@common/utils/vueTools'
+import { computed, onMounted } from '@common/utils/vueTools'
 // import BubbleCursor from '@common/utils/effects/cursor-effects/bubbleCursor'
 // import '@common/utils/effects/snow.min'
 import useApp from '@renderer/core/useApp'
 import { rhineState } from '@renderer/rhine/theme'
+import RhineStage from '@renderer/rhine/components/RhineStage.vue'
+import RhineArchiveDrawer from '@renderer/rhine/components/RhineArchiveDrawer.vue'
+
+const showStage = computed(() => rhineState.enabled && !rhineState.perf2d && !rhineState.fixed2d)
 
 useApp()
 

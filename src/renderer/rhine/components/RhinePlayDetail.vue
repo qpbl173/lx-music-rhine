@@ -3,6 +3,7 @@
     class="rhine-detail"
     :class="{ 'is-dark': rhineState.appearance === 'dark', 'is-2d': shouldUse2d }"
     :data-state="stateLabel"
+    :data-shared-stage="String(!shouldUse2d)"
   >
     <div class="rhine-detail__atmosphere" aria-hidden="true" />
 
@@ -16,7 +17,7 @@
         </div>
       </div>
       <div class="rhine-detail__tools">
-        <button type="button" class="rhine-tool rhine-tool--index" title="返回主界面并定位搜索框" @click="goArchiveIndex">
+        <button type="button" class="rhine-tool rhine-tool--index" title="打开 ARCHIVE INDEX 曲库抽屉" @click="goArchiveIndex">
           <i class="rhine-tool__glyph">⌕</i><span>ARCHIVE INDEX</span><kbd>[/]</kbd>
         </button>
         <span class="rhine-tool rhine-tool--saved" :title="`已收藏 ${loveCount} 首`">
@@ -37,8 +38,7 @@
 
     <div class="rhine-detail__body">
       <section class="rhine-detail__stage">
-        <div ref="stageHost" class="rhine-detail__stage-host" data-rhine-stage="cassette" />
-        <svg ref="overlaySvg" class="rhine-detail__scan" aria-hidden="true">
+        <svg ref="overlaySvg" class="rhine-detail__scan" :class="{ 'is-off': shouldUse2d }" aria-hidden="true">
           <path ref="scanLine" class="rhine-detail__scan-line" d="" />
           <g ref="marksRef">
             <rect class="rhine-detail__scan-mark" width="18" height="18" />
@@ -58,8 +58,8 @@
             <span class="rhine-fallback__corner tl" /><span class="rhine-fallback__corner tr" />
             <span class="rhine-fallback__corner bl" /><span class="rhine-fallback__corner br" />
           </div>
-          <p class="rhine-fallback__note">{{ fallbackNotice || 'PURE 2D PERFORMANCE MODE · 纯 2D 性能模式' }}</p>
-          <button v-if="fallback2d && !rhineState.perf2d" type="button" class="rhine-fallback__retry" @click="retry3d">重新载入 3D 模型 ↗</button>
+          <p class="rhine-fallback__note">{{ fallbackNoticeText }}</p>
+          <button v-if="canRetry3d" type="button" class="rhine-fallback__retry" @click="retry3d">重新载入 3D 模型 ↗</button>
         </div>
 
         <button type="button" class="rhine-detail__back" @click="hide">
@@ -74,7 +74,7 @@
             <span>360° 查看文档模型</span><i>↗</i>
           </button>
         </div>
-        <div class="rhine-detail__session">▪ SESSION AUTHORIZED</div>
+        <div class="rhine-detail__session">• SESSION AUTHORIZED</div>
       </section>
 
       <section ref="docRoot" class="rhine-detail__doc">
@@ -242,7 +242,6 @@
           </div>
 
           <div class="rhine-doc__footer">
-            <span class="rhine-doc__authorized">• SESSION AUTHORIZED</span>
             <span class="rhine-doc__reinit">{{ footerName }} / <RhineRollingClock /> REINITIALIZE ↗</span>
           </div>
         </div>
@@ -267,7 +266,6 @@
 
 <script setup lang="ts">
 import { computed, reactive, ref, watch, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent } from 'vue'
-import { useRouter } from 'vue-router'
 import { isPlay, status, statusText, musicInfo, playMusicInfo, playInfo, isShowPlayComment } from '@renderer/store/player/state'
 import { setShowPlayerDetail, setShowPlayComment } from '@renderer/store/player/action'
 import { playProgress } from '@renderer/store/player/playProgress'
@@ -276,18 +274,18 @@ import { getListMusics } from '@renderer/store/list/listManage'
 import { playNext, playPrev, togglePlay, collectMusic, uncollectMusic } from '@renderer/core/player'
 import { closeWindow, minWindow } from '@renderer/utils/ipc'
 import { clipboardWriteText } from '@common/utils/electron'
-import { HOTKEY_COMMON } from '@common/hotKey'
 import { LIST_IDS } from '@common/constants'
 import LyricPlayer from '@renderer/components/layout/PlayDetail/LyricPlayer.vue'
 import MusicComment from '@renderer/components/layout/PlayDetail/components/MusicComment/index.vue'
 import SoundEffectBtn from '@renderer/components/common/SoundEffectBtn/index.vue'
 import DownloadModal from '@renderer/components/common/DownloadModal.vue'
 import { rhineState, toggleRhineAppearance, toggleRhinePerf2d } from '../theme'
+import { stageUI, drawerOpen, openArchiveDrawer, triggerStageFallback, retryStage3d } from '../stageState'
+import { getUnifiedStageHandle, onUnifiedStageFrame, type DetailOverlayRefs } from '../stageBridge'
 import { DocumentDecryption } from '../motion/documentDecryption'
 import RhineRollingNumber from './RhineRollingNumber.vue'
 import RhineRollingClock from './RhineRollingClock.vue'
 import RhineNumber from './RhineNumber.vue'
-import type { ArchiveCassetteStage } from '../three/cassetteStage'
 import type { DecryptionFrame } from '../three/decryption'
 
 interface TrackLike {
@@ -329,7 +327,6 @@ const SOURCE_LABEL: Record<string, string> = {
 
 const RhineModelViewer = defineAsyncComponent(async() => (await import(/* webpackChunkName: "rhine-viewer-ui" */ './RhineModelViewer.vue')).default)
 
-const router = useRouter()
 const reducedMotion = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 // ---------- reactive track info ----------
@@ -503,7 +500,7 @@ const goPlaylist = () => {
   const id = playMusicInfo.listId
   if (!id) return
   setShowPlayerDetail(false)
-  void router.push({ path: '/list', query: { id } })
+  openArchiveDrawer(`/list?id=${encodeURIComponent(id)}`)
 }
 
 // ---------- quick actions ----------
@@ -565,8 +562,7 @@ const handleProgressKey = (event: KeyboardEvent) => {
   seekTo(clamp01(ratio))
 }
 
-// ---------- 3D cassette stage + decryption ----------
-const stageHost = ref<HTMLElement | null>(null)
+// ---------- shared unified stage bridge + decryption ----------
 const docRoot = ref<HTMLElement | null>(null)
 const overlaySvg = ref<SVGElement | null>(null)
 const scanLine = ref<SVGPathElement | null>(null)
@@ -575,15 +571,23 @@ const marksRef = ref<SVGGElement | null>(null)
 const decryptText = ref<HTMLElement | null>(null)
 const decryptValue = ref<HTMLElement | null>(null)
 
-const fallback2d = ref(false)
-const fallbackNotice = ref('')
-const shouldUse2d = computed(() => rhineState.perf2d || fallback2d.value)
-const stateLabel = computed(() => shouldUse2d.value ? (rhineState.perf2d ? 'perf2d' : 'fallback2d') : '3d')
+const shouldUse2d = computed(() => rhineState.perf2d || rhineState.fixed2d || stageUI.fallback2d)
+const stateLabel = computed(() => {
+  if (rhineState.perf2d) return 'perf2d'
+  if (rhineState.fixed2d) return 'fixed2d'
+  if (stageUI.fallback2d) return 'fallback2d'
+  return '3d'
+})
+const fallbackNoticeText = computed(() => {
+  if (stageUI.fallbackNotice) return stageUI.fallbackNotice
+  if (rhineState.fixed2d) return 'FIXED 2D LIBRARY MODE · 纯 2D 曲库模式'
+  return 'PURE 2D PERFORMANCE MODE · 纯 2D 性能模式'
+})
+const canRetry3d = computed(() => stageUI.fallback2d && !rhineState.perf2d && !rhineState.fixed2d)
 
-let stage: ArchiveCassetteStage | null = null
-let stageToken = 0
 let mounted = false
-let viewerOpen = ref(false)
+let stageFrameUnsub: (() => void) | null = null
+const viewerOpen = ref(false)
 const docDecrypt = new DocumentDecryption()
 
 function buildStageTrack() {
@@ -603,92 +607,61 @@ async function resetDocumentDecryption(clear: boolean) {
   docDecrypt.reset(docRoot.value, clear)
 }
 
-function handleStageFrame(frame: DecryptionFrame) {
+function buildOverlay(): DetailOverlayRefs | null {
+  const root = overlaySvg.value
+  if (!root) return null
+  return {
+    root,
+    line: scanLine.value,
+    marks: Array.from(marksRef.value?.querySelectorAll('rect') ?? []),
+    point: scanPoint.value,
+    text: decryptText.value,
+    textValue: decryptValue.value,
+  }
+}
+
+function registerOverlay() {
+  if (shouldUse2d.value) return
+  const overlay = buildOverlay()
+  if (overlay) getUnifiedStageHandle()?.setDetailOverlay(overlay)
+}
+
+function unregisterOverlay() {
+  getUnifiedStageHandle()?.setDetailOverlay(null)
+}
+
+function handleSharedFrame(frame: DecryptionFrame) {
   docDecrypt.update(performance.now() / 1000, frame, reducedMotion())
-  if (fallbackNotice.value && frame.phase === 'clear') fallbackNotice.value = ''
-}
-
-function handleStageContextLost() {
-  triggerFallback('WebGL 上下文丢失，已自动回退到纯 2D 封面视图')
-}
-
-function triggerFallback(message: string) {
-  fallbackNotice.value = message
-  fallback2d.value = true
-}
-
-function retry3d() {
-  fallback2d.value = false
-  fallbackNotice.value = ''
-}
-
-function teardownStage() {
-  stageToken++
-  if (stage) {
-    try { stage.dispose() } catch { /* ignore */ }
-    stage = null
-  }
-}
-
-async function setupStage() {
-  if (!mounted || shouldUse2d.value) return
-  const host = stageHost.value
-  if (!host) return
-  const token = ++stageToken
-  try {
-    const mod = await import(/* webpackChunkName: "rhine-three-cassette" */ '../three/cassetteStage')
-    if (!mounted || token !== stageToken || shouldUse2d.value || !stageHost.value) return
-    const overlay = {
-      root: overlaySvg.value,
-      line: scanLine.value,
-      marks: Array.from(marksRef.value?.querySelectorAll('rect') ?? []),
-      point: scanPoint.value,
-      text: decryptText.value,
-      textValue: decryptValue.value,
-    }
-    stage = new mod.ArchiveCassetteStage(stageHost.value, {
-      theme: rhineState.appearance,
-      track: buildStageTrack(),
-      overlay,
-      onFrame: handleStageFrame,
-      onContextLost: handleStageContextLost,
-    })
-    if (viewerOpen.value) stage.setPaused(true)
-    stage.start()
-    await stage.load()
-  } catch (error) {
-    if (token !== stageToken) return
-    console.error('[rhine] failed to load 3D stage', error)
-    triggerFallback('3D 模块加载失败，已切换为纯 2D 封面视图')
-  }
 }
 
 function openViewer() {
   if (shouldUse2d.value) return
   viewerOpen.value = true
-  stage?.setPaused(true)
+  stageUI.viewerOpen = true
 }
 function handleViewerClose() {
   viewerOpen.value = false
-  stage?.setPaused(false)
+  stageUI.viewerOpen = false
 }
 function handleViewerContextLost() {
   viewerOpen.value = false
-  triggerFallback('WebGL 上下文丢失，已自动回退到纯 2D 封面视图')
+  stageUI.viewerOpen = false
+  triggerStageFallback('WebGL 上下文丢失，已自动回退到纯 2D 封面视图')
+}
+
+function retry3d() {
+  retryStage3d()
 }
 
 watch(shouldUse2d, (use2d) => {
   if (!mounted) return
   if (use2d) {
-    teardownStage()
+    unregisterOverlay()
     void resetDocumentDecryption(true)
   } else {
+    registerOverlay()
     void resetDocumentDecryption(false)
-    void setupStage()
   }
-})
-watch(() => rhineState.appearance, (appearance) => {
-  stage?.setTheme(appearance)
 })
 watch(() => track.value.id, () => {
   downloadShow.value = false
@@ -697,11 +670,13 @@ watch(() => track.value.id, () => {
 const trackKey = computed(() => `${track.value.id ?? ''}|${track.value.name}|${track.value.singer}|${track.value.picUrl ?? ''}`)
 watch(trackKey, async() => {
   if (!mounted) return
-  if (stage) {
-    await resetDocumentDecryption(false)
-    stage.setTrack(buildStageTrack())
-  } else {
-    await resetDocumentDecryption(shouldUse2d.value)
+  await resetDocumentDecryption(shouldUse2d.value)
+  if (shouldUse2d.value) return
+  registerOverlay()
+  const handle = getUnifiedStageHandle()
+  if (handle) {
+    handle.setHeroTrack(buildStageTrack())
+    handle.restartDecryption()
   }
 })
 
@@ -711,7 +686,6 @@ const closeApp = () => { closeWindow() }
 const toggleAppearance = () => { toggleRhineAppearance() }
 const togglePerf2d = () => {
   toggleRhinePerf2d()
-  if (!rhineState.perf2d && fallback2d.value) fallbackNotice.value = '上下文丢失后需点击重新载入 3D 模型'
 }
 const hide = () => {
   if (viewerOpen.value) return
@@ -719,14 +693,12 @@ const hide = () => {
 }
 const goArchiveIndex = () => {
   setShowPlayerDetail(false)
-  try {
-    window.key_event?.emit(HOTKEY_COMMON.focusSearchInput.action)
-  } catch { /* search input hotkey optional */ }
+  openArchiveDrawer('/search', true)
 }
 
 function onWindowKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape') return
-  if (viewerOpen.value) return
+  if (viewerOpen.value || drawerOpen.value) return
   const target = event.target as HTMLElement | null
   if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
   event.preventDefault()
@@ -746,18 +718,23 @@ onMounted(async() => {
     resizeObserver = new ResizeObserver(() => { measureTabs() })
     resizeObserver.observe(tabBar.value)
   }
+  stageFrameUnsub = onUnifiedStageFrame(handleSharedFrame)
   await nextTick()
   measureTabs()
   void document.fonts?.ready?.then(() => { if (mounted) measureTabs() })
-  await resetDocumentDecryption(shouldUse2d.value)
   void refreshLove()
-  if (shouldUse2d.value) void resetDocumentDecryption(true)
-  else void setupStage()
+  if (shouldUse2d.value) {
+    await resetDocumentDecryption(true)
+  } else {
+    registerOverlay()
+    await resetDocumentDecryption(false)
+    await nextTick()
+    registerOverlay()
+  }
 })
 
 onBeforeUnmount(() => {
   mounted = false
-  stageToken++
   window.removeEventListener('keydown', onWindowKeydown, true)
   window.removeEventListener('resize', onResize)
   window.removeEventListener('mousemove', handleProgressMove)
@@ -768,7 +745,13 @@ onBeforeUnmount(() => {
   window.clearTimeout(savePulseTimer)
   window.clearTimeout(loveTimer)
   window.clearTimeout(copiedTimer)
-  teardownStage()
+  stageFrameUnsub?.()
+  stageFrameUnsub = null
+  unregisterOverlay()
+  if (viewerOpen.value) {
+    viewerOpen.value = false
+    stageUI.viewerOpen = false
+  }
   docDecrypt.destroy()
 })
 </script>
@@ -821,7 +804,50 @@ html[data-rhine='dark'] .rhine-detail { --rhine-detail-redact: #cbc5b8; }
 html[data-rhine='dark'] .rhine-detail__atmosphere {
   background:
     radial-gradient(78% 82% at 24% 44%, rgba(58, 76, 82, .38) 0%, rgba(58, 76, 82, 0) 62%),
-    radial-gradient(120% 120% at 50% 50%, rgba(0, 0, 0, 0) 42%, rgba(0, 0, 0, .42) 100%);
+    radial-gradient(120% 120% at 50% 58%, rgba(0, 0, 0, 0) 42%, rgba(0, 0, 0, .42) 100%);
+}
+
+/* Phase 3B — shared persistent unified stage:
+   the 3D scene/canvas lives in RhineStage (App.vue), so the detail layer is a
+   transparent interaction skin: left half passes pointer events through to the
+   stage canvas (hero drag), right half keeps the paper document interactive. */
+.rhine-detail[data-shared-stage='true'] {
+  background: transparent;
+  pointer-events: none;
+  animation: none;
+}
+.rhine-detail[data-shared-stage='true'] .rhine-detail__atmosphere { display: none; }
+.rhine-detail[data-shared-stage='true'] .rhine-detail__topbar { pointer-events: auto; }
+.rhine-detail[data-shared-stage='true'] .rhine-detail__stage { pointer-events: none; }
+.rhine-detail[data-shared-stage='true'] .rhine-detail__back { pointer-events: auto; }
+.rhine-detail[data-shared-stage='true'] .rhine-detail__doc { pointer-events: auto; isolation: isolate; }
+.rhine-detail[data-shared-stage='true'] .rhine-detail__doc::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 -56px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgba(var(--rhine-paper-rgb), 0) 0%,
+    rgba(var(--rhine-paper-rgb), .72) 10%,
+    rgba(var(--rhine-paper-rgb), .96) 24%,
+    var(--rhine-paper) 38%
+  );
+}
+.rhine-detail[data-shared-stage='true'] .rhine-detail__doc-inner {
+  animation: rhineDocReveal 180ms cubic-bezier(.22, 1, .36, 1) both;
+}
+.rhine-detail[data-shared-stage='true'] .rhine-detail__topbar,
+.rhine-detail[data-shared-stage='true'] .rhine-detail__back,
+.rhine-detail[data-shared-stage='true'] .rhine-detail__caption,
+.rhine-detail[data-shared-stage='true'] .rhine-detail__session {
+  animation: rhineDocReveal 180ms cubic-bezier(.22, 1, .36, 1) both;
+}
+.rhine-detail__scan.is-off { display: none; }
+@keyframes rhineDocReveal {
+  from { opacity: 0; transform: translateX(10px); }
+  to { opacity: 1; transform: translateX(0); }
 }
 
 /* ---------- top bar ---------- */
@@ -1130,12 +1156,18 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
 .rhine-caption__no {
   display: flex;
   align-items: baseline;
+  gap: 4px;
   font-size: 46px;
   font-weight: 700;
   line-height: .95;
-  letter-spacing: -1px;
+  letter-spacing: 0;
   color: var(--rhine-ink);
   white-space: nowrap;
+  overflow: visible;
+  .rn-root {
+    letter-spacing: 0;
+    white-space: pre;
+  }
 }
 .rhine-caption__sub {
   margin-top: 8px;
@@ -1751,7 +1783,7 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
   flex: none;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
   margin-top: 6px;
   padding-top: 6px;

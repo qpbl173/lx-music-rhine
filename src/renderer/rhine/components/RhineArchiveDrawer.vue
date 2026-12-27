@@ -1,0 +1,434 @@
+<template>
+  <div v-if="rhineState.enabled" class="rhine-drawer-host">
+    <!-- fixed 2D / pure 2D mode: lightweight floating affordance back to the 3D array -->
+    <button
+      v-if="(rhineState.fixed2d || rhineState.perf2d) && !drawerOpen && !isShowPlayerDetail"
+      type="button"
+      class="rhine-fixed2d__return"
+      title="返回 3D 档案阵列主舞台"
+      @click="returnTo3d"
+    >
+      <span>← 返回 3D 阵列</span><kbd>3D</kbd>
+    </button>
+
+    <!-- ARCHIVE INDEX 2D work drawer: chrome + scrim only.
+         The real LX shell (#left / #right) is repositioned by shell.less while
+         html[data-rhine-stage="drawer"], so every existing 2D route, popup and
+         VirtualizedList keeps working unchanged and no second router-view mounts. -->
+    <div
+      v-if="drawerOpen"
+      class="rhine-drawer"
+      :data-phase="stageUI.drawerPhase"
+      role="dialog"
+      aria-modal="true"
+      aria-label="ARCHIVE INDEX 曲库索引"
+    >
+      <div class="rhine-drawer__scrim" aria-hidden="true" @click="requestClose" />
+      <header class="rhine-drawer__chrome">
+        <div class="rhine-drawer__title">
+          <span class="rhine-drawer__lab">RHINE LAB</span>
+          <i>/</i>
+          <strong>ARCHIVE INDEX</strong>
+          <em>曲库索引</em>
+        </div>
+        <nav class="rhine-drawer__nav" aria-label="曲库视图">
+          <button
+            v-for="item in NAV"
+            :key="item.path"
+            type="button"
+            class="rhine-drawer__navbtn"
+            :class="{ 'is-active': item.match(route) }"
+            :aria-current="item.match(route) ? 'page' : undefined"
+            @click="navigate(item.path, item.path === '/search')"
+          >
+            <span>{{ item.label }}</span><em>{{ item.zh }}</em>
+          </button>
+        </nav>
+        <div class="rhine-drawer__actions">
+          <button type="button" class="rhine-drawer__action rhine-drawer__action--primary" :disabled="!hasTrack" @click="openCurrentDetail">
+            当前播放详情 <i>↗</i>
+          </button>
+          <button type="button" class="rhine-drawer__action" :class="{ 'is-on': rhineState.fixed2d }" @click="toggleFixed2d">
+            {{ rhineState.fixed2d ? '返回 3D 阵列' : '固定 2D 曲库' }}
+          </button>
+          <button type="button" class="rhine-drawer__close" aria-label="返回 3D 阵列 [ESC]" title="返回 3D 阵列（Esc）" @click="requestClose">✕</button>
+        </div>
+      </header>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { watch, onMounted, onBeforeUnmount, computed } from '@common/utils/vueTools'
+import { useRouter, useRoute, type RouteLocationNormalizedLoaded } from 'vue-router'
+import { HOTKEY_COMMON } from '@common/hotKey'
+import { isShowPlayerDetail, playMusicInfo } from '@renderer/store/player/state'
+import { setShowPlayerDetail } from '@renderer/store/player/action'
+import { rhineState, toggleRhineFixed2d, toggleRhinePerf2d } from '../theme'
+import { stageUI, drawerOpen, closeArchiveDrawer } from '../stageState'
+
+interface DrawerNavItem {
+  path: string
+  label: string
+  zh: string
+  match: (route: RouteLocationNormalizedLoaded) => boolean
+}
+
+const NAV: DrawerNavItem[] = [
+  { path: '/search', label: 'SEARCH', zh: '搜索', match: route => route.path === '/search' },
+  { path: '/songList/list', label: 'PLAYLISTS', zh: '歌单', match: route => route.path.startsWith('/songList') },
+  { path: '/leaderboard', label: 'BOARDS', zh: '榜单', match: route => route.path === '/leaderboard' },
+  { path: '/list?id=love', label: 'SAVED', zh: '收藏', match: route => route.path === '/list' && String(route.query.id ?? '') === 'love' },
+  { path: '/setting', label: 'SETTINGS', zh: '设置', match: route => route.path === '/setting' },
+]
+
+const router = useRouter()
+const route = useRoute()
+const hasTrack = computed(() => !!playMusicInfo.musicInfo)
+
+let focusTimer = 0
+let focusFallbackTimer = 0
+let mounted = false
+
+function scheduleFocusSearch() {
+  window.clearTimeout(focusTimer)
+  window.clearTimeout(focusFallbackTimer)
+  if (!stageUI.focusSearch) return
+  stageUI.focusSearch = false
+  focusTimer = window.setTimeout(() => {
+    if (!mounted || !drawerOpen.value) return
+    try { window.key_event?.emit(HOTKEY_COMMON.focusSearchInput.action) } catch { /* optional */ }
+    focusFallbackTimer = window.setTimeout(() => {
+      if (!mounted || !drawerOpen.value) return
+      const active = document.activeElement as HTMLElement | null
+      if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) return
+      const input = document.querySelector<HTMLInputElement>('#view input[type="search"], #view input')
+      input?.focus()
+    }, 70)
+  }, 380)
+}
+
+function navigate(path: string, focusSearch = false) {
+  if (stageUI.drawerPath !== path || focusSearch) {
+    stageUI.drawerPath = path
+    stageUI.drawerNonce++
+    stageUI.focusSearch = focusSearch
+  }
+}
+
+watch(
+  [() => stageUI.drawerNonce, drawerOpen],
+  ([, open]) => {
+    if (!open) return
+    const path = stageUI.drawerPath
+    if (path && router.currentRoute.value.fullPath !== path) {
+      router.push(path).catch(() => { /* duplicated navigation */ })
+    }
+    if (stageUI.focusSearch) scheduleFocusSearch()
+  },
+  { flush: 'post' },
+)
+
+function requestClose() {
+  closeArchiveDrawer()
+}
+
+function openCurrentDetail() {
+  if (!hasTrack.value) return
+  if (isShowPlayerDetail.value) {
+    closeArchiveDrawer()
+    return
+  }
+  closeArchiveDrawer(() => { setShowPlayerDetail(true) })
+}
+
+function returnTo3d() {
+  if (rhineState.perf2d) toggleRhinePerf2d()
+  else if (rhineState.fixed2d) toggleRhineFixed2d()
+}
+
+function toggleFixed2d() {
+  const turningOn = !rhineState.fixed2d
+  toggleRhineFixed2d()
+  if (turningOn) closeArchiveDrawer()
+}
+
+function onKeydown(event: KeyboardEvent) {
+  if (!mounted || !drawerOpen.value) return
+  if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
+  event.preventDefault()
+  event.stopPropagation()
+  requestClose()
+}
+
+onMounted(() => {
+  mounted = true
+  window.addEventListener('keydown', onKeydown, true)
+})
+
+onBeforeUnmount(() => {
+  mounted = false
+  window.clearTimeout(focusTimer)
+  window.clearTimeout(focusFallbackTimer)
+  window.removeEventListener('keydown', onKeydown, true)
+})
+</script>
+
+<style lang="less">
+/* ============ Rhine Archive Index drawer chrome (Phase 3B) ============
+   The LX shell itself (#left / #right) is laid out by rhine/styles/shell.less. */
+
+.rhine-drawer-host {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.rhine-drawer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.rhine-drawer__scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 28;
+  pointer-events: auto;
+  background: rgba(8, 10, 8, .34);
+  backdrop-filter: blur(2px) saturate(.88);
+  animation: rhineDrawerScrimIn 300ms cubic-bezier(.22, 1, .36, 1) backwards;
+  transition: opacity 200ms cubic-bezier(.4, 0, 1, 1);
+}
+html[data-rhine='dark'] .rhine-drawer__scrim { background: rgba(0, 0, 0, .52); }
+.rhine-drawer[data-phase='closing'] .rhine-drawer__scrim {
+  opacity: 0;
+  pointer-events: none;
+}
+@keyframes rhineDrawerScrimIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.rhine-drawer__chrome {
+  position: absolute;
+  z-index: 34;
+  top: 16px;
+  left: 28px;
+  right: 28px;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  gap: clamp(10px, 1.5vw, 24px);
+  padding: 0 10px 0 16px;
+  background: var(--rhine-paper);
+  border: 1px solid var(--rhine-line);
+  box-shadow: 0 10px 34px rgba(var(--rhine-ink-rgb), .14);
+  color: var(--rhine-ink);
+  font-family: var(--rhine-font);
+  pointer-events: auto;
+  box-sizing: border-box;
+  -webkit-app-region: drag;
+  animation: rhineDrawerChromeIn 300ms cubic-bezier(.22, 1, .36, 1) backwards;
+  * { box-sizing: border-box; }
+}
+.rhine-drawer[data-phase='opening'] .rhine-drawer__chrome {
+  animation: none;
+  opacity: 0;
+  top: 28px;
+}
+.rhine-drawer[data-phase='closing'] .rhine-drawer__chrome {
+  animation: none;
+  opacity: 0;
+  top: 24px;
+  pointer-events: none;
+  transition: opacity 200ms cubic-bezier(.4, 0, 1, 1), top 200ms cubic-bezier(.4, 0, 1, 1);
+}
+@keyframes rhineDrawerChromeIn {
+  from { opacity: 0; top: 28px; }
+  to { opacity: 1; top: 16px; }
+}
+
+.rhine-drawer__title {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  line-height: 1;
+  white-space: nowrap;
+  .rhine-drawer__lab {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .1em;
+    color: var(--rhine-muted);
+  }
+  i { font-style: normal; font-size: 11px; color: var(--rhine-line); }
+  strong {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: .09em;
+    color: var(--rhine-ink);
+  }
+  em {
+    font-style: normal;
+    font-size: 9.5px;
+    font-weight: 500;
+    letter-spacing: .08em;
+    color: var(--rhine-muted);
+  }
+}
+
+.rhine-drawer__nav {
+  display: flex;
+  align-items: stretch;
+  align-self: stretch;
+  gap: 2px;
+  min-width: 0;
+}
+.rhine-drawer__navbtn {
+  appearance: none;
+  position: relative;
+  border: 0;
+  background: transparent;
+  color: var(--rhine-muted);
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 0 9px;
+  font-family: inherit;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: .12em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 160ms ease;
+  em {
+    font-style: normal;
+    font-size: 9px;
+    font-weight: 500;
+    letter-spacing: .04em;
+    opacity: .82;
+  }
+  &::after {
+    content: '';
+    position: absolute;
+    left: 9px;
+    right: 9px;
+    bottom: 0;
+    height: 2px;
+    background: transparent;
+    transition: background-color 180ms ease;
+  }
+  &:hover { color: var(--rhine-ink); }
+  &.is-active {
+    color: var(--rhine-ink);
+    &::after { background: var(--rhine-ink); }
+  }
+}
+
+.rhine-drawer__actions {
+  margin-left: auto;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  -webkit-app-region: no-drag;
+}
+.rhine-drawer__action {
+  appearance: none;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid rgba(var(--rhine-ink-rgb), .26);
+  background: transparent;
+  color: var(--rhine-ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: inherit;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: .09em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease, opacity 160ms ease;
+  i { font-style: normal; font-size: 11px; line-height: 1; }
+  &:hover:not(:disabled) {
+    background: var(--rhine-ink);
+    border-color: var(--rhine-ink);
+    color: var(--rhine-paper);
+  }
+  &:disabled { opacity: .4; cursor: default; }
+  &.is-on { background: var(--rhine-ink); color: var(--rhine-paper); }
+}
+.rhine-drawer__action--primary {
+  border-color: var(--rhine-ink);
+  background: var(--rhine-ink);
+  color: var(--rhine-paper);
+  &:hover:not(:disabled) {
+    background: var(--rhine-accent);
+    border-color: var(--rhine-accent);
+    color: var(--rhine-paper);
+  }
+}
+.rhine-drawer__close {
+  appearance: none;
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgba(var(--rhine-ink-rgb), .2);
+  background: transparent;
+  color: var(--rhine-ink);
+  padding: 0;
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease;
+  &:hover { background: var(--rhine-close-bg); border-color: var(--rhine-close-bg); color: var(--rhine-close-fg); }
+}
+
+/* fixed 2D library floating return pill — bottom-right, above the LX play bar */
+.rhine-fixed2d__return {
+  position: absolute;
+  z-index: 18;
+  right: 22px;
+  bottom: 90px;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border: 1px solid var(--rhine-line);
+  background: var(--rhine-paper);
+  color: var(--rhine-ink);
+  box-shadow: 0 8px 24px rgba(var(--rhine-ink-rgb), .14);
+  font-family: var(--rhine-font);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+  kbd {
+    font-family: inherit;
+    font-size: 8px;
+    border: 1px solid var(--rhine-line);
+    padding: 1px 4px;
+    color: var(--rhine-muted);
+  }
+  &:hover { background: var(--rhine-ink); color: var(--rhine-paper); border-color: var(--rhine-ink); kbd { color: var(--rhine-paper); border-color: rgba(var(--rhine-paper-rgb), .5); } }
+}
+
+@media (max-width: 1040px) {
+  .rhine-drawer__chrome { left: 16px; right: 16px; top: 12px; height: 38px; gap: 8px; padding: 0 6px 0 10px; }
+  .rhine-drawer__title .rhine-drawer__lab,
+  .rhine-drawer__title i,
+  .rhine-drawer__title em { display: none; }
+  .rhine-drawer__title strong { font-size: 11.5px; letter-spacing: .07em; }
+  .rhine-drawer__navbtn { padding: 0 6px; font-size: 8px; letter-spacing: .07em; em { display: none; } &::after { left: 6px; right: 6px; } }
+  .rhine-drawer__action { padding: 0 7px; height: 26px; font-size: 8px; letter-spacing: .05em; }
+  .rhine-drawer__close { width: 26px; height: 26px; }
+  .rhine-drawer__actions { gap: 4px; }
+}
+</style>

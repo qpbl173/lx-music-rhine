@@ -303,6 +303,7 @@ onBeforeUnmount(() => {
   inset: 0;
   z-index: 40;
   overflow: hidden;
+  pointer-events: auto;
   background: var(--rhine-paper);
   color: var(--rhine-ink);
   font-family: var(--rhine-font);

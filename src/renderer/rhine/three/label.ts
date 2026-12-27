@@ -113,20 +113,162 @@ export function drawArchiveLabel(
 }
 
 const coverCache = new Map<string, Promise<HTMLImageElement | null>>()
+const coverLoaded = new Map<string, HTMLImageElement | null>()
 
 export async function loadCover(url?: string | null): Promise<HTMLImageElement | null> {
   if (!url) return Promise.resolve(null)
+  if (coverLoaded.has(url)) return coverLoaded.get(url) ?? null
   let task = coverCache.get(url)
   if (!task) {
     task = new Promise<HTMLImageElement | null>((resolve) => {
       const img = new Image()
       img.crossOrigin = 'anonymous'
       img.decoding = 'async'
-      img.onload = () => { resolve(img) }
-      img.onerror = () => { resolve(null) }
+      img.onload = () => {
+        coverLoaded.set(url, img)
+        resolve(img)
+      }
+      img.onerror = () => {
+        coverLoaded.set(url, null)
+        resolve(null)
+      }
       img.src = url
     })
     coverCache.set(url, task)
   }
   return task
+}
+
+/**
+ * Full-bleed album-emulsion substrate. Sits inside the archival cassette behind
+ * the optical rings and frosted cover: cover-fit crop, muted Rhine paper tint,
+ * soft edge vignette, and a restrained top-left lab stamp. Without a cover it
+ * falls back to the original warm-grey paper plate.
+ */
+export function drawCoverSubstrate(
+  canvas: HTMLCanvasElement,
+  info: ArchiveTrackInfo,
+  cover?: HTMLImageElement | null,
+) {
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  const W = canvas.width
+  const H = canvas.height
+  ctx.save()
+  ctx.clearRect(0, 0, W, H)
+  ctx.fillStyle = '#dcd5ca'
+  ctx.fillRect(0, 0, W, H)
+
+  if (cover && cover.complete && cover.naturalWidth > 0) {
+    const iw = cover.naturalWidth
+    const ih = cover.naturalHeight
+    const scale = Math.max(W / iw, H / ih)
+    const dw = iw * scale
+    const dh = ih * scale
+    const dx = (W - dw) / 2
+    const dy = (H - dh) / 2
+    ctx.save()
+    // Muted printed-emulsion grade: keeps album identity while letting the
+    // champagne/amber optics and transparent rings stay foreground.
+    try { ctx.filter = 'saturate(0.72) contrast(0.93) brightness(1.04) sepia(0.07)' } catch { /* older canvas */ }
+    ctx.drawImage(cover, dx, dy, dw, dh)
+
+    // Warm paper wash so every cover shares the RhineLabUI paper tonality.
+    ctx.filter = 'none'
+    ctx.fillStyle = 'rgba(234, 229, 221, 0.26)'
+    ctx.fillRect(0, 0, W, H)
+
+    // Soft top light + bottom shade: gives the flat print some plate depth.
+    const vertical = ctx.createLinearGradient(0, 0, 0, H)
+    vertical.addColorStop(0, 'rgba(255, 252, 246, 0.12)')
+    vertical.addColorStop(0.55, 'rgba(234, 229, 221, 0)')
+    vertical.addColorStop(1, 'rgba(36, 31, 26, 0.22)')
+    ctx.fillStyle = vertical
+    ctx.fillRect(0, 0, W, H)
+
+    // Edge vignette keeps focus behind the double-ring window.
+    const vignette = ctx.createRadialGradient(W * 0.5, H * 0.48, Math.min(W, H) * 0.2, W * 0.5, H * 0.5, Math.max(W, H) * 0.64)
+    vignette.addColorStop(0, 'rgba(20, 18, 15, 0)')
+    vignette.addColorStop(0.72, 'rgba(20, 18, 15, 0.08)')
+    vignette.addColorStop(1, 'rgba(20, 18, 15, 0.32)')
+    ctx.fillStyle = vignette
+    ctx.fillRect(0, 0, W, H)
+    ctx.restore()
+  } else {
+    // Warm grey paper plate fallback (no cover): keep it tactile, never blank.
+    const paper = ctx.createLinearGradient(0, 0, W, H)
+    paper.addColorStop(0, '#e4ded4')
+    paper.addColorStop(0.55, '#ddd5ca')
+    paper.addColorStop(1, '#d2c9bc')
+    ctx.fillStyle = paper
+    ctx.fillRect(0, 0, W, H)
+    ctx.strokeStyle = 'rgba(29, 34, 35, 0.06)'
+    ctx.lineWidth = 2
+    for (let x = 48; x < W; x += 48) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke()
+    }
+    for (let y = 48; y < H; y += 48) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke()
+    }
+    ctx.fillStyle = 'rgba(29, 34, 35, 0.055)'
+    ctx.font = `700 ${Math.round(W * 0.13)}px ${FONT}`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('RHINE LAB', W * 0.5, H * 0.52)
+    ctx.font = `500 ${Math.round(W * 0.028)}px ${FONT}`
+    ctx.fillStyle = 'rgba(29, 34, 35, 0.24)'
+    ctx.fillText('INTERNAL DATABASE / PAPER PLATE', W * 0.5, H * 0.52 + W * 0.105)
+    const fallbackVignette = ctx.createRadialGradient(W * 0.5, H * 0.48, Math.min(W, H) * 0.25, W * 0.5, H * 0.5, Math.max(W, H) * 0.68)
+    fallbackVignette.addColorStop(0, 'rgba(20, 18, 15, 0)')
+    fallbackVignette.addColorStop(1, 'rgba(20, 18, 15, 0.24)')
+    ctx.fillStyle = fallbackVignette
+    ctx.fillRect(0, 0, W, H)
+  }
+
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'alphabetic'
+
+  // Paper grain: fine horizontal print lines.
+  ctx.fillStyle = 'rgba(29, 34, 35, 0.035)'
+  for (let y = 0; y < H; y += 7) ctx.fillRect(0, y, W, 1)
+
+  // Restrained top-left stamp (the crisp 3D label plane sits over this area too).
+  ctx.fillStyle = 'rgba(16, 20, 20, 0.82)'
+  ctx.font = `700 ${Math.round(W * 0.036)}px ${FONT}`
+  ctx.fillText('RHINE LAB', W * 0.052, H * 0.105)
+  ctx.font = `600 ${Math.round(W * 0.03)}px ${FONT}`
+  ctx.fillText(`NO.${archiveNumber(info.index)}`, W * 0.052, H * 0.155)
+  ctx.fillStyle = 'rgba(236, 232, 225, 0.72)'
+  ctx.fillRect(W * 0.052, H * 0.172, W * 0.122, 2)
+
+  // Plate registration frame + corner brackets.
+  ctx.strokeStyle = 'rgba(236, 231, 223, 0.34)'
+  ctx.lineWidth = 2
+  ctx.strokeRect(W * 0.034, H * 0.048, W * 0.932, H * 0.904)
+  ctx.strokeStyle = 'rgba(22, 24, 22, 0.24)'
+  ctx.lineWidth = 2
+  const corner = 26
+  const x0 = W * 0.034
+  const y0 = H * 0.048
+  const x1 = x0 + W * 0.932
+  const y1 = y0 + H * 0.904
+  const bracket = (cx: number, cy: number, sx: number, sy: number) => {
+    ctx.beginPath()
+    ctx.moveTo(cx + sx * corner, cy)
+    ctx.lineTo(cx, cy)
+    ctx.lineTo(cx, cy + sy * corner)
+    ctx.stroke()
+  }
+  bracket(x0, y0, 1, 1)
+  bracket(x1, y0, -1, 1)
+  bracket(x0, y1, 1, -1)
+  bracket(x1, y1, -1, -1)
+
+  // Bottom-right micro caption.
+  ctx.fillStyle = 'rgba(238, 233, 225, 0.78)'
+  ctx.font = `600 ${Math.round(W * 0.02)}px ${FONT}`
+  ctx.textAlign = 'right'
+  ctx.fillText(`SUBSTRATE / ${(info.source || 'LX').toUpperCase()} / ${archiveNumber(info.index)}`, W * 0.942, H * 0.928)
+  ctx.textAlign = 'left'
+  ctx.restore()
 }
