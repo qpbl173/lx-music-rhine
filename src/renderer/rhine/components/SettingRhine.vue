@@ -32,14 +32,16 @@
       <div class="rhine-setting__row">
         <div class="rhine-setting__label">
           <b>固定 2D 曲库模式</b>
-          <span>始终常驻完整 2D 歌单与搜索界面，不挂载 3D 主舞台。</span>
+          <span>常驻完整 2D 歌单与搜索界面；3D 舞台保持挂载但暂停渲染，返回瞬间恢复。</span>
         </div>
         <button
           type="button"
           class="rhine-setting__toggle"
           :class="{ 'is-on': rhineState.fixed2d }"
+          :disabled="stageUI.stageTransitioning"
+          :title="stageUI.stageTransitioning ? '3D 舞台切换中…' : ''"
           @click="toggleFixed2d"
-        >{{ rhineState.fixed2d ? '已开启 ON' : '关闭 OFF' }}</button>
+        >{{ stageUI.stageTransitioning ? '3D 舞台切换中…' : (rhineState.fixed2d ? '已开启 ON' : '关闭 OFF') }}</button>
       </div>
       <div class="rhine-setting__row">
         <div class="rhine-setting__label">
@@ -50,8 +52,10 @@
           type="button"
           class="rhine-setting__toggle"
           :class="{ 'is-on': rhineState.perf2d }"
+          :disabled="stageUI.stageTransitioning"
+          :title="stageUI.stageTransitioning ? '3D 舞台切换中…' : ''"
           @click="togglePerf2d"
-        >{{ rhineState.perf2d ? '已开启 ON' : '关闭 OFF' }}</button>
+        >{{ stageUI.stageTransitioning ? '3D 舞台切换中…' : (rhineState.perf2d ? '已开启 ON' : '关闭 OFF') }}</button>
       </div>
     </section>
 
@@ -243,16 +247,16 @@ import { computed, onBeforeUnmount, onMounted, ref } from '@common/utils/vueTool
 import {
   rhineState,
   setRhineAppearance,
+  setRhineFixed2d,
+  setRhinePerf2d,
   setRhineQuality,
   setRhineSfxVolume,
   setRhineBootStrip,
   toggleRhineEnabled,
-  toggleRhineFixed2d,
-  toggleRhinePerf2d,
   type RhineAppearance,
   type RhineQuality,
 } from '../theme'
-import { closeArchiveDrawer, triggerFullBootReplay } from '../stageState'
+import { closeArchiveDrawer, drawerOpen, stageUI, triggerFullBootReplay } from '../stageState'
 import { getUnifiedStageHandle } from '../stageBridge'
 import { playRhineSfx } from '../audio/sfx'
 
@@ -273,11 +277,17 @@ const setAppearance = (value: RhineAppearance) => {
   playRhineSfx('tick')
 }
 const toggleFixed2d = () => {
-  toggleRhineFixed2d()
+  if (stageUI.stageTransitioning) return
+  const turningOn = !rhineState.fixed2d
+  setRhineFixed2d(turningOn)
+  if (turningOn && drawerOpen.value) closeArchiveDrawer()
   playRhineSfx('tick')
 }
 const togglePerf2d = () => {
-  toggleRhinePerf2d()
+  if (stageUI.stageTransitioning) return
+  const turningOn = !rhineState.perf2d
+  setRhinePerf2d(turningOn)
+  if (turningOn && drawerOpen.value) closeArchiveDrawer()
   playRhineSfx('tick')
 }
 const selectQuality = (preset: RhineQuality) => {

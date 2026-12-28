@@ -31,7 +31,7 @@ import RhineArchiveDrawer from '@renderer/rhine/components/RhineArchiveDrawer.vu
 import RhineWindowControls from '@renderer/rhine/components/RhineWindowControls.vue'
 import RhineBootOverlay from '@renderer/rhine/components/RhineBootOverlay.vue'
 
-const showStage = computed(() => rhineState.enabled && !rhineState.perf2d && !rhineState.fixed2d)
+const showStage = computed(() => rhineState.enabled && !rhineState.perf2d)
 
 useApp()
 

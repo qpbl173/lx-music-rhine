@@ -31,10 +31,11 @@
           type="button"
           class="rhine-tool rhine-tool--perf"
           :class="{ 'is-active': shouldUse2d }"
-          :title="shouldUse2d ? '切换回 3D 主舞台' : '纯 2D / 超级性能模式（关闭 WebGL）'"
+          :disabled="stageUI.stageTransitioning"
+          :title="stageUI.stageTransitioning ? '3D 舞台切换中…' : (shouldUse2d ? '切换回 3D 主舞台' : '纯 2D / 超级性能模式（关闭 WebGL）')"
           @click="togglePerf2d"
         >
-          <i class="rhine-tool__glyph">◫</i><span>{{ shouldUse2d ? '2D' : '3D' }}</span>
+          <i class="rhine-tool__glyph">◫</i><span>{{ stageUI.stageTransitioning ? '3D 舞台切换中…' : (shouldUse2d ? '2D' : '3D') }}</span>
         </button>
       </div>
     </header>
@@ -714,6 +715,7 @@ watch(trackKey, async() => {
 const toggleMaximize = () => { maxWindow() }
 const toggleAppearance = () => { toggleRhineAppearance() }
 const togglePerf2d = () => {
+  if (stageUI.stageTransitioning) return
   if (shouldUse2d.value) {
     setRhinePerf2d(false)
     setRhineFixed2d(false)
@@ -1049,7 +1051,8 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
   cursor: pointer;
   outline: none;
   transition: background-color .18s ease, color .18s ease;
-  &:hover { background: rgba(var(--rhine-ink-rgb), .07); color: var(--rhine-accent); }
+  &:hover:not(:disabled) { background: rgba(var(--rhine-ink-rgb), .07); color: var(--rhine-accent); }
+  &:disabled { opacity: .42; cursor: default; }
   &:focus-visible { outline: 1px solid var(--rhine-accent); outline-offset: -1px; }
   kbd {
     font-family: inherit;

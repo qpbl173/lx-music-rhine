@@ -176,6 +176,9 @@ html[data-rhine-stage='fixed2d'] [data-rhine-part='winbtns'] {
 html[data-rhine-stage='drawer'] #toolbar,
 html[data-rhine-stage='perf2d'] #toolbar,
 html[data-rhine-stage='fixed2d'] #toolbar {
+  /* The 48px .rhine-drawer__chrome owns window dragging in all 2D modes;
+     inner #toolbar must never compete with its search input for clicks. */
+  -webkit-app-region: no-drag !important;
   padding-left: 16px;
   padding-right: 16px;
   &::before { display: none; }

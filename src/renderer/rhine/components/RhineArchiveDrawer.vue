@@ -31,16 +31,36 @@
             {{ rhineState.appearance === 'dark' ? 'DARK' : 'LIGHT' }}
           </button>
           <template v-if="isPersistent2d">
-            <button type="button" class="rhine-drawer__action rhine-drawer__action--back" title="返回 3D 档案阵列主舞台" @click="returnTo3d">
-              ← 返回 3D 阵列 <kbd>3D</kbd>
+            <button
+              type="button"
+              class="rhine-drawer__action rhine-drawer__action--back"
+              :disabled="stageUI.stageTransitioning"
+              :title="stageUI.stageTransitioning ? '3D 舞台切换中…' : '返回 3D 档案阵列主舞台'"
+              @click="returnTo3d"
+            >
+              {{ stageUI.stageTransitioning ? '3D 舞台切换中…' : '← 返回 3D 阵列' }} <kbd v-if="!stageUI.stageTransitioning">3D</kbd>
             </button>
           </template>
           <template v-else>
-            <button type="button" class="rhine-drawer__action" :class="{ 'is-on': rhineState.fixed2d }" @click="toggleFixed2d">
-              {{ rhineState.fixed2d ? '返回 3D 阵列' : '固定 2D 曲库' }}
+            <button
+              type="button"
+              class="rhine-drawer__action"
+              :class="{ 'is-on': rhineState.fixed2d }"
+              :disabled="stageUI.stageTransitioning"
+              :title="stageUI.stageTransitioning ? '3D 舞台切换中…' : (rhineState.fixed2d ? '返回 3D 阵列' : '固定 2D 曲库')"
+              @click="toggleFixed2d"
+            >
+              {{ stageUI.stageTransitioning ? '3D 舞台切换中…' : (rhineState.fixed2d ? '返回 3D 阵列' : '固定 2D 曲库') }}
             </button>
-            <button type="button" class="rhine-drawer__action rhine-drawer__action--back" aria-label="返回 3D 阵列 [ESC]" title="返回 3D 阵列（Esc）" @click="requestClose">
-              ← 返回 3D <kbd>ESC</kbd>
+            <button
+              type="button"
+              class="rhine-drawer__action rhine-drawer__action--back"
+              :disabled="stageUI.stageTransitioning"
+              :aria-label="stageUI.stageTransitioning ? '3D 舞台切换中…' : '返回 3D 阵列 [ESC]'"
+              :title="stageUI.stageTransitioning ? '3D 舞台切换中…' : '返回 3D 阵列（Esc）'"
+              @click="requestClose"
+            >
+              {{ stageUI.stageTransitioning ? '3D 舞台切换中…' : '← 返回 3D' }} <kbd v-if="!stageUI.stageTransitioning">ESC</kbd>
             </button>
           </template>
         </div>
@@ -56,7 +76,7 @@ import { HOTKEY_COMMON } from '@common/hotKey'
 import { isShowPlayerDetail, playMusicInfo } from '@renderer/store/player/state'
 import { setShowPlayerDetail } from '@renderer/store/player/action'
 import { maxWindow } from '@renderer/utils/ipc'
-import { rhineState, toggleRhineAppearance, toggleRhineFixed2d, setRhineFixed2d, setRhinePerf2d } from '../theme'
+import { rhineState, toggleRhineAppearance, setRhineFixed2d, setRhinePerf2d } from '../theme'
 import { stageUI, drawerOpen, closeArchiveDrawer } from '../stageState'
 
 const router = useRouter()
@@ -80,7 +100,7 @@ function scheduleFocusSearch() {
       if (!mounted || !drawerOpen.value) return
       const active = document.activeElement as HTMLElement | null
       if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) return
-      const input = document.querySelector<HTMLInputElement>('#view input[type="search"], #view input')
+      const input = document.querySelector<HTMLInputElement>('#toolbar input, #view input[type="search"], #view input')
       input?.focus()
     }, 70)
   }, 380)
@@ -100,6 +120,9 @@ watch(
 )
 
 function requestClose() {
+  if (stageUI.stageTransitioning) return
+  setRhinePerf2d(false)
+  setRhineFixed2d(false)
   closeArchiveDrawer()
 }
 
@@ -115,14 +138,20 @@ function openCurrentDetail() {
 }
 
 function returnTo3d() {
+  if (stageUI.stageTransitioning) return
   setRhinePerf2d(false)
   setRhineFixed2d(false)
+  closeArchiveDrawer()
 }
 
 function toggleFixed2d() {
-  const turningOn = !rhineState.fixed2d
-  toggleRhineFixed2d()
-  if (turningOn) closeArchiveDrawer()
+  if (stageUI.stageTransitioning) return
+  if (rhineState.fixed2d) {
+    returnTo3d()
+    return
+  }
+  setRhineFixed2d(true)
+  closeArchiveDrawer()
 }
 
 function onKeydown(event: KeyboardEvent) {

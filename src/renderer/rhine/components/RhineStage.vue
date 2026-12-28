@@ -2,7 +2,7 @@
   <div
     ref="rootRef"
     class="rhine-stage"
-    :class="{ 'is-ready': ready, 'is-detail': isShowPlayerDetail, 'is-fallback': stageUI.fallback2d, 'is-drawer': drawerOpen }"
+    :class="{ 'is-ready': ready, 'is-detail': isShowPlayerDetail, 'is-fallback': stageUI.fallback2d, 'is-drawer': drawerOpen, 'is-hidden': rhineState.fixed2d }"
     :data-state="stageUI.fallback2d ? 'fallback2d' : ready ? 'ready' : 'loading'"
     :data-theme="rhineState.appearance"
     :data-lane="selectedLane"
@@ -31,6 +31,7 @@
         </div>
       </div>
       <div class="rhine-stage__tools">
+        <span v-if="stageUI.stageTransitioning" class="rhine-stage__transition" role="status">3D 舞台切换中…</span>
         <button type="button" class="rhine-stage__tool" title="打开 ARCHIVE INDEX 曲库抽屉（/）" @click="openIndexSearch">
           <i class="rhine-stage__glyph">⌕</i><span>ARCHIVE INDEX</span><kbd>[/]</kbd>
         </button>
@@ -42,7 +43,13 @@
           <i class="rhine-stage__glyph">{{ rhineState.appearance === 'dark' ? '◐' : '◑' }}</i>
           <span>{{ rhineState.appearance === 'dark' ? 'DARK' : 'LIGHT' }}</span>
         </button>
-        <button type="button" class="rhine-stage__tool" :title="rhineState.perf2d ? '切换为 3D 主舞台' : '切换为纯 2D 性能模式'" @click="toggleRhinePerf2d">
+        <button
+          type="button"
+          class="rhine-stage__tool"
+          :disabled="stageUI.stageTransitioning"
+          :title="stageUI.stageTransitioning ? '3D 舞台切换中…' : (rhineState.perf2d ? '切换为 3D 主舞台' : '切换为纯 2D 性能模式')"
+          @click="toggleStagePerf2d"
+        >
           <i class="rhine-stage__glyph">◫</i><span>{{ rhineState.perf2d ? '2D' : '3D' }}</span>
         </button>
         <button type="button" class="rhine-stage__tool rhine-stage__tool--icon" title="设置" aria-label="设置" @click="openSettingsDrawer">
@@ -289,7 +296,7 @@ import { playNext, playPrev, togglePlay } from '@renderer/core/player'
 import { searchText } from '@renderer/store/search/state'
 import { maxWindow } from '@renderer/utils/ipc'
 import { rhineState, toggleRhineAppearance, toggleRhinePerf2d } from '../theme'
-import { stageUI, openArchiveDrawer, drawerOpen, triggerStageFallback, retryStage3d } from '../stageState'
+import { stageUI, openArchiveDrawer, drawerOpen, triggerStageFallback, retryStage3d, STAGE_SWITCH_DEBOUNCE_MS, clearStageSwitchDebounce } from '../stageState'
 import {
   setUnifiedStageHandle,
   getUnifiedStageHandle,
@@ -468,9 +475,11 @@ let mounted = false
 let anchorUnsub: (() => void) | null = null
 let hoverTagUnsub: (() => void) | null = null
 let dataTimer = 0
+let pendingStageMount = false
+const STAGE_MOUNT_COOLDOWN_MS = 350
 
 function applyExternalPause() {
-  stage?.setPaused(drawerOpen.value || stageUI.viewerOpen || stageUI.fallback2d)
+  stage?.setPaused(drawerOpen.value || stageUI.viewerOpen || stageUI.fallback2d || rhineState.fixed2d)
 }
 
 function teardownStage() {
@@ -485,93 +494,112 @@ function teardownStage() {
 }
 
 async function mountStage() {
-  if (!mounted || rhineState.perf2d || rhineState.fixed2d) return
-  teardownStage()
-  const token = ++stageToken
-  stageUI.fallback2d = false
-  stageUI.fallbackNotice = ''
-  await nextTick()
-  const host = hostRef.value
-  if (!mounted || token !== stageToken || !host) return
+  if (!mounted || rhineState.perf2d) return
+  if (stageUI.stageTransitioning) {
+    pendingStageMount = true
+    return
+  }
+  pendingStageMount = false
+  clearStageSwitchDebounce()
+  stageUI.stageTransitioning = true
+  const transitionStartedAt = performance.now()
   try {
-    const mod = await import(/* webpackChunkName: "rhine-three-unified" */ '../three/unifiedStage')
-    if (!mounted || token !== stageToken || !hostRef.value) return
-    const instance: RhineUnifiedStage = new mod.RhineUnifiedStage(hostRef.value, {
-      theme: rhineState.appearance,
-      quality: rhineState.quality,
-      track: currentHeroTrack(),
-      initialLane: selectedLane.value,
-      initialRow: selectedRow.value,
-      onReady: () => {
-        if (token !== stageToken || stage !== instance) return
-        ready.value = true
-        stageUI.stageReady = true
-        applyExternalPause()
-        if (isShowPlayerDetail.value) {
-          instance.setHeroTrack(currentDetailTrack())
-          instance.setMode('detail')
-          instance.restartDecryption()
-        }
-      },
-      onContextLost: () => {
-        if (token !== stageToken) return
-        triggerStageFallback('WebGL 上下文丢失，已自动回退 2D 档案索引')
-        teardownStage()
-      },
-      onError: (message) => {
-        if (token !== stageToken) return
-        triggerStageFallback(`3D 主舞台载入失败：${message || '未知错误'}`)
-        teardownStage()
-      },
-      onSelectCell: (lane, row) => {
-        // One-way sync from stage → UI state; never call setSelection() back into stage!
-        const nextLane = wrap(lane, 5)
-        const nextRow = wrap(row, periodOfLane(nextLane))
-        selectedLane.value = nextLane
-        selectedRow.value = nextRow
-        columnMemory[nextLane] = nextRow
-      },
-      onActivateCell: (lane, row) => {
-        const nextLane = wrap(lane, 5)
-        const nextRow = wrap(row, periodOfLane(nextLane))
-        selectedLane.value = nextLane
-        selectedRow.value = nextRow
-        columnMemory[nextLane] = nextRow
-        void activateSelected()
-      },
-      onFrame: (frame, clarity, detail) => {
-        emitUnifiedStageFrame(frame, detail)
-        void clarity
-      },
-    })
-    stage = instance
-    const handle: UnifiedStageHandle = {
-      setMode: (mode) => { instance.setMode(mode) },
-      restartDecryption: () => { instance.restartDecryption() },
-      setHeroTrack: (info) => { instance.setHeroTrack(info) },
-      setSelection: (lane, row) => { instance.setSelection(lane, row) },
-      stepSelection: (dLane, dRow) => { instance.stepSelection(dLane, dRow) },
-      setColumnPeriods: (periods) => { instance.setColumnPeriods(periods) },
-      setPlayingSlot: (lane, slot) => { instance.setPlayingSlot(lane, slot) },
-      setQuality: (preset) => { instance.setQuality(preset) },
-      setDetailOverlay: (overlay) => { instance.setDetailOverlay(overlay) },
-      setTheme: (theme) => { instance.setTheme(theme) },
-      setPaused: (paused) => { instance.setPaused(paused) },
-      isReady: () => instance.isReady(),
-    }
-    setUnifiedStageHandle(handle)
-    syncStagePeriods()
-    syncPlayingSlot()
-    applyExternalPause()
-    instance.start()
-    await instance.load()
-    if (token !== stageToken && stage === instance) teardownStage()
-  } catch (error) {
-    if (token !== stageToken) return
-    const message = error instanceof Error ? error.message : String(error)
-    console.error('[rhine] failed to load unified stage', error)
-    triggerStageFallback(`3D 主舞台载入失败：${message}`)
     teardownStage()
+    const token = ++stageToken
+    stageUI.fallback2d = false
+    stageUI.fallbackNotice = ''
+    await nextTick()
+    const host = hostRef.value
+    if (!mounted || token !== stageToken || !host) return
+    try {
+      const mod = await import(/* webpackChunkName: "rhine-three-unified" */ '../three/unifiedStage')
+      if (!mounted || token !== stageToken || !hostRef.value) return
+      const instance: RhineUnifiedStage = new mod.RhineUnifiedStage(hostRef.value, {
+        theme: rhineState.appearance,
+        quality: rhineState.quality,
+        track: currentHeroTrack(),
+        initialLane: selectedLane.value,
+        initialRow: selectedRow.value,
+        onReady: () => {
+          if (token !== stageToken || stage !== instance) return
+          ready.value = true
+          stageUI.stageReady = true
+          applyExternalPause()
+          if (isShowPlayerDetail.value) {
+            instance.setHeroTrack(currentDetailTrack())
+            instance.setMode('detail')
+            instance.restartDecryption()
+          }
+        },
+        onContextLost: () => {
+          if (token !== stageToken) return
+          triggerStageFallback('WebGL 上下文丢失，已自动回退 2D 档案索引')
+          teardownStage()
+        },
+        onError: (message) => {
+          if (token !== stageToken) return
+          triggerStageFallback(`3D 主舞台载入失败：${message || '未知错误'}`)
+          teardownStage()
+        },
+        onSelectCell: (lane, row) => {
+          // One-way sync from stage → UI state; never call setSelection() back into stage!
+          const nextLane = wrap(lane, 5)
+          const nextRow = wrap(row, periodOfLane(nextLane))
+          selectedLane.value = nextLane
+          selectedRow.value = nextRow
+          columnMemory[nextLane] = nextRow
+        },
+        onActivateCell: (lane, row) => {
+          const nextLane = wrap(lane, 5)
+          const nextRow = wrap(row, periodOfLane(nextLane))
+          selectedLane.value = nextLane
+          selectedRow.value = nextRow
+          columnMemory[nextLane] = nextRow
+          void activateSelected()
+        },
+        onFrame: (frame, clarity, detail) => {
+          emitUnifiedStageFrame(frame, detail)
+          void clarity
+        },
+      })
+      stage = instance
+      const handle: UnifiedStageHandle = {
+        setMode: (mode) => { instance.setMode(mode) },
+        restartDecryption: () => { instance.restartDecryption() },
+        setHeroTrack: (info) => { instance.setHeroTrack(info) },
+        setSelection: (lane, row) => { instance.setSelection(lane, row) },
+        stepSelection: (dLane, dRow) => { instance.stepSelection(dLane, dRow) },
+        setColumnPeriods: (periods) => { instance.setColumnPeriods(periods) },
+        setPlayingSlot: (lane, slot) => { instance.setPlayingSlot(lane, slot) },
+        setQuality: (preset) => { instance.setQuality(preset) },
+        setDetailOverlay: (overlay) => { instance.setDetailOverlay(overlay) },
+        setTheme: (theme) => { instance.setTheme(theme) },
+        setPaused: (paused) => { instance.setPaused(paused) },
+        isReady: () => instance.isReady(),
+      }
+      setUnifiedStageHandle(handle)
+      syncStagePeriods()
+      syncPlayingSlot()
+      applyExternalPause()
+      instance.start()
+      await instance.load()
+      if (token !== stageToken && stage === instance) teardownStage()
+    } catch (error) {
+      if (token !== stageToken) return
+      const message = error instanceof Error ? error.message : String(error)
+      console.error('[rhine] failed to load unified stage', error)
+      triggerStageFallback(`3D 主舞台载入失败：${message}`)
+      teardownStage()
+    }
+  } finally {
+    // Keep the mutex held for at least 350ms after load/error AND across the
+    // complete 500ms switch-debounce window measured from transition start.
+    const elapsed = performance.now() - transitionStartedAt
+    const cooldownMs = Math.max(STAGE_MOUNT_COOLDOWN_MS, STAGE_SWITCH_DEBOUNCE_MS - elapsed)
+    await new Promise<void>((resolve) => {
+      window.setTimeout(resolve, cooldownMs)
+    })
+    stageUI.stageTransitioning = false
   }
 }
 
@@ -738,6 +766,11 @@ function openSettingsDrawer() {
   openArchiveDrawer('/setting')
 }
 
+function toggleStagePerf2d() {
+  if (stageUI.stageTransitioning) return
+  toggleRhinePerf2d()
+}
+
 const toggleMaximize = () => { maxWindow() }
 
 async function refreshSaved() {
@@ -846,7 +879,7 @@ function hasBlockingLayer() {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if (!mounted || !rhineState.enabled) return
+  if (!mounted || !rhineState.enabled || rhineState.fixed2d) return
   if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return
   if (drawerOpen.value || isShowPlayerDetail.value || stageUI.viewerOpen) return
   if (isEditableTarget(event.target)) return
@@ -892,7 +925,7 @@ watch(drawerOpen, (open) => {
   playRhineSfx(open ? 'page-open' : 'page-close')
 })
 
-watch([drawerOpen, () => stageUI.viewerOpen], () => {
+watch([drawerOpen, () => stageUI.viewerOpen, () => rhineState.fixed2d], () => {
   applyExternalPause()
 })
 
@@ -904,6 +937,13 @@ watch(() => stageUI.fallback2d, (fallback) => {
 watch(() => stageUI.reloadNonce, () => {
   if (!mounted) return
   stageUI.fallback2d = false
+  void mountStage()
+})
+
+watch(() => stageUI.stageTransitioning, (busy) => {
+  if (busy || !pendingStageMount) return
+  pendingStageMount = false
+  if (!mounted || rhineState.perf2d || stageUI.fallback2d) return
   void mountStage()
 })
 
@@ -991,7 +1031,7 @@ onMounted(async() => {
   })
   dataTimer = window.setInterval(() => {
     if (document.visibilityState === 'hidden') return
-    if (!isShowPlayerDetail.value && !drawerOpen.value && !stageUI.viewerOpen) {
+    if (!isShowPlayerDetail.value && !drawerOpen.value && !stageUI.viewerOpen && !rhineState.fixed2d) {
       void refreshArchiveDeck().then(() => { syncStagePeriods() })
       void refreshSaved()
     }
@@ -1007,6 +1047,7 @@ onMounted(async() => {
 
 onBeforeUnmount(() => {
   mounted = false
+  pendingStageMount = false
   layoutObserver?.disconnect()
   layoutObserver = null
   window.removeEventListener('keydown', onKeydown, true)
@@ -1038,6 +1079,35 @@ onBeforeUnmount(() => {
   pointer-events: none;
   background: var(--rhine-paper);
   * { box-sizing: border-box; }
+}
+/* Drawer / fixed-2D hidden stage: never leave app-region drag hits or click
+   targets behind the 2D shell (Windows Electron keeps hidden drag rects in
+   the global HTCAPTION hit-test region). */
+.rhine-stage.is-drawer,
+.rhine-stage.is-hidden {
+  pointer-events: none !important;
+  -webkit-app-region: no-drag !important;
+}
+.rhine-stage.is-hidden {
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+.rhine-stage.is-drawer .rhine-stage__top,
+.rhine-stage.is-drawer .rhine-stage__callout,
+.rhine-stage.is-drawer .rhine-stage__bottom,
+.rhine-stage.is-drawer .rhine-stage__hints,
+.rhine-stage.is-drawer .rhine-stage__canvas-host,
+.rhine-stage.is-drawer .rhine-stage__fallback,
+.rhine-stage.is-hidden .rhine-stage__top,
+.rhine-stage.is-hidden .rhine-stage__callout,
+.rhine-stage.is-hidden .rhine-stage__bottom,
+.rhine-stage.is-hidden .rhine-stage__hints,
+.rhine-stage.is-hidden .rhine-stage__canvas-host,
+.rhine-stage.is-hidden .rhine-stage__fallback {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  -webkit-app-region: no-drag !important;
 }
 .rhine-stage__canvas-host {
   position: absolute;
@@ -1166,6 +1236,15 @@ html[data-rhine='dark'] .rhine-stage__grain {
   pointer-events: auto;
   -webkit-app-region: no-drag;
 }
+.rhine-stage__transition {
+  font-family: inherit;
+  font-size: clamp(8.5px, .78vw, 10.5px);
+  font-weight: 600;
+  letter-spacing: .08em;
+  color: var(--rhine-accent);
+  white-space: nowrap;
+  pointer-events: none;
+}
 .rhine-stage__tool {
   appearance: none;
   border: 0;
@@ -1183,7 +1262,8 @@ html[data-rhine='dark'] .rhine-stage__grain {
   white-space: nowrap;
   cursor: pointer;
   transition: color 160ms ease, opacity 160ms ease;
-  &:hover { color: var(--rhine-accent); }
+  &:hover:not(:disabled) { color: var(--rhine-accent); }
+  &:disabled { opacity: .42; cursor: default; }
   kbd {
     font-family: inherit;
     font-size: 8px;
@@ -1996,6 +2076,9 @@ html[data-rhine='dark'] .rhine-hover-tag {
   opacity: 0;
   pointer-events: none;
   visibility: hidden;
+}
+.rhine-stage.is-detail .rhine-stage__top {
+  -webkit-app-region: no-drag !important;
 }
 .rhine-stage.is-detail .rhine-stage__grain { opacity: .35; }
 

@@ -297,11 +297,11 @@ html[data-rhine='dark'] {
 ## 11. Phase 3B 实装记录（唯一 3D 主舞台 + 1→2 级转场 + 封面磨砂基板 + ARCHIVE INDEX 抽屉）
 
 ### 11.1 单一持久 3D 主舞台（`src/renderer/rhine/three/unifiedStage.ts`）
-- 整个窗口只创建一个 `WebGLRenderer` / `Scene` / `PerspectiveCamera`；`App.vue` 在 `html[data-rhine]`、非纯 2D（`rhine.perf2d`）、非固定 2D（`rhine.fixed2d`）时挂载 `RhineStage.vue`，其内部动态 `import(/* webpackChunkName: "rhine-three-unified" */ '@renderer/rhine/three/unifiedStage')`，不进入首屏同步 chunk。
+- 整个窗口只创建一个 `WebGLRenderer` / `Scene` / `PerspectiveCamera`；`App.vue` 在 `html[data-rhine]`、非纯 2D（`rhine.perf2d`）时挂载 `RhineStage.vue`（固定 2D 不再卸载舞台，只隐藏并暂停 rAF，保持 WebGL 上下文以便瞬时返回），其内部动态 `import(/* webpackChunkName: "rhine-three-unified" */ '@renderer/rhine/three/unifiedStage')`，不进入首屏同步 chunk。
 - 阵列参数：`LANES = 5`、`ROWS = 8`、`COLUMN_SPACING = 5.2`、`ROW_SPACING = 0.62`、`REVEAL_LIFT = 0.4`（切换浅抬起）、`INSPECTION_LIFT = 4.05`（进入详情的竖直升起高度）、`FOCUS_RATE = 4.2`、`DETAIL_LERP_RATE = 5`。
 - 镜头：overview 方向 `(-0.81, 0.326, 0.487)`、距离 `71`、`fov 12°`；detail 方向 `(-0.277, 0.238, 0.931)`、`fov 24°`、`visibleHeight = max(7.7, 12.3 / aspect)`。进入详情时 hero 从阵列位置竖直升起至 `4.05`，detail 进度超过 `0.38` 后其余阵列才渐次下沉（`smooth(clamp01((detail - 0.38) / 0.62)) * 9.5`），`detail >= 0.985` 时隐藏背景阵列，保证中途帧能同时看到“卡片从阵列升起 + 镜头推进 + 文档淡入”。
 - 波浪与呼吸：切列/切行/滚轮/射线选中触发带衰减的正负高度波浪脉冲；停止操作 2.5s 后渐入 `8s + 13s` 双周期微幅呼吸（相邻槽位错相），交互或进入详情后渐退。
-- 生命周期：`active && loaded && !externalPaused && !hiddenPaused && !focusPaused && !contextLost && !disposed` 才运行 rAF；抽屉打开、360° 查看器打开由 `setPaused(true)` 标为 `pausedBy=external`；`window.blur/focus`、`visibilitychange`、`webglcontextlost`（`preventDefault()` 后回退 2D 档案网格并可一键重载）、最小化（Chromium 自动冻结 rAF，实测帧计数零增长）均停止渲染。
+- 生命周期：`active && loaded && !externalPaused && !hiddenPaused && !focusPaused && !contextLost && !disposed` 才运行 rAF；抽屉打开、360° 查看器打开、固定 2D 隐藏态由 `setPaused(true)` 标为 `pausedBy=external`；`window.blur/focus`、`visibilitychange`、`webglcontextlost`（`preventDefault()` 后回退 2D 档案网格并可一键重载）、最小化（Chromium 自动冻结 rAF，实测帧计数零增长）均停止渲染。
 - 数组数据映射（`archiveData.ts`，只读消费 LX store/action）：COLUMN 01 试听与最近（当前曲 + 最近播放 + 默认试听列表前 8，不足循环并标注 `· LOOP` 或 `EMPTY SLOT`）；COLUMN 02 我的收藏（`LIST_IDS.LOVE`）；COLUMN 03 推荐歌单（`songListInfo.list`，不足时自动请求一次）；COLUMN 04 热门榜单（`boards` + `boardDetail`）；COLUMN 05 搜索档案（`searchListInfos` + `searchText`，空时显示引导占位）。单曲 `playArchiveItem` 依次尝试 `item.listId/listIndex` → 默认列表按 id 或 `name+singer+source` 匹配 → 必要时 `addListMusics(LIST_IDS.DEFAULT, [music])` 后轮询等待缓存更新再播放。
 
 ### 11.2 专辑封面磨砂基板（`label.ts` `drawCoverSubstrate`）
@@ -317,15 +317,16 @@ html[data-rhine='dark'] {
 - 一级 PlayBar 时间折行修复：`PlayProgress.vue` 在 `html[data-rhine]` 下为 `.timeContent` 设置 `display: inline-flex; flex-wrap: nowrap; align-items: center; white-space: nowrap;`，子节点 `flex: none`；实测时间容器 `84 × 15 px`、`display: inline-flex`、`flex-wrap: nowrap`、`white-space: nowrap`，`00:00 / 00:00` 严格单行。
 
 ### 11.4 ARCHIVE INDEX 2D 抽屉与固定 2D / 纯 2D 模式
-- 抽屉（`RhineArchiveDrawer.vue` + `stageState.ts` + `shell.less`）：不新建第二套 router-view；打开时给 `html` 设 `data-rhine-stage="drawer"`，把真实 LX `#left/#right` 壳层重排为莱茵纸面浮层（z-index 32；scrim 变暗；`RHINE LAB / ARCHIVE INDEX` 顶栏包含 SEARCH / PLAYLISTS / BOARDS / SAVED / SETTINGS 导航、当前播放详情 ↗、固定 2D 曲库、关闭 ✕）。入场 300ms + 12px 位移、退出 200ms + 8px 位移（`drawerPhase: opening/open/closing`）。`/`、`ARCHIVE INDEX`、`SAVED XX`、设置按钮均走此抽屉；抽屉内触发 LX 原有 `HOTKEY_COMMON.focusSearchInput` 聚焦搜索框，全部 2D 路由 / 虚拟列表 / 底部 PlayBar 原样工作。抽屉期间统一舞台 `setPaused(true)`（`pausedBy=external`）。
-- 固定 2D（`rhine.fixed2d='1'` / `html[data-rhine-fixed2d="1"]`）：不挂载 3D 舞台与抽屉，真实 `#left/#right` 常驻全屏，右下角（`right: 22px; bottom: 90px`）显示「← 返回 3D 阵列 3D」浮标。
-- 纯 2D / 超级性能（`rhine.perf2d` / `html[data-rhine-perf="2d"]`）：卸载 3D 舞台并释放 WebGL，显示同款返回浮标；点击后恢复。
+- 抽屉（`RhineArchiveDrawer.vue` + `stageState.ts` + `shell.less`）：不新建第二套 router-view；打开时给 `html` 设 `data-rhine-stage="drawer"`，把真实 LX `#left/#right` 壳层重排为莱茵纸面浮层（z-index 32；scrim 变暗；持久 48px 顶栏包含当前播放详情 ↗、LIGHT/DARK、固定 2D 曲库、返回 3D）。入场 300ms + 12px 位移、退出 200ms + 8px 位移（`drawerPhase: opening/open/closing`）。`/`、`ARCHIVE INDEX`、`SAVED XX`、设置按钮均走此抽屉；抽屉内触发 LX 原有 `HOTKEY_COMMON.focusSearchInput` 并兜底查找 `#toolbar input, #view input[type="search"], #view input` 聚焦搜索框，全部 2D 路由 / 虚拟列表 / 底部 PlayBar 原样工作。抽屉期间统一舞台 `setPaused(true)`（`pausedBy=external`）；抽屉/固定 2D/纯 2D 下隐藏态的舞台 HUD 与画布宿主统一 `opacity:0; visibility:hidden; pointer-events:none !important; -webkit-app-region:no-drag !important`，`#toolbar` 在三种 2D 下也强制 `no-drag`，避免隐藏拖窗区劫持搜索栏点击。
+- 固定 2D（`rhine.fixed2d='1'` / `html[data-rhine-fixed2d="1"]`）：真实 `#left/#right` 常驻全屏；`<RhineStage>` 保持挂载但加 `.is-hidden` 并进入 `pausedBy=external`（rAF 冻结、0 GPU 占用、不重建 WebGL 上下文），「固定 2D ↔ 返回 3D」为瞬时切换，持久顶栏保留「← 返回 3D 阵列」。
+- 纯 2D / 超级性能（`rhine.perf2d` / `html[data-rhine-perf="2d"]`）：才卸载 3D 舞台，按序释放资源后移除 canvas（不调用 `forceContextLoss()`），持久顶栏显示同款返回按钮；`stageUI.stageTransitioning` 互斥锁 + 500ms 切换防抖 + 至少 350ms 挂载冷却禁用 `perf2d` / 返回 3D 控件并提示「3D 舞台切换中…」，防止连续堆叠 WebGL2 上下文。
+- 状态机约束：`returnTo3d()` 原子清零 `perf2d` / `fixed2d` 并关闭抽屉；`requestClose()`（Esc/返回 3D）同样清零两种 2D 标志；`toggleFixed2d()` 开启时立即 `closeArchiveDrawer()`、关闭时走 `returnTo3d()`；设置页开启任一 2D 模式时若抽屉打开则同步关闭，关闭时受 `stageTransitioning` 保护。
 - 快捷键接管范围：`RhineStage.vue` 仅在 `overview` 且 `!drawerOpen && !isShowPlayerDetail && !viewerOpen && !isEditableTarget && !hasBlockingLayer()` 时捕获 `/`、`←/→/↑/↓`、`Enter`、`Esc`；阻塞层判断跳过隐藏/`aria-hidden` 菜单，仅在真实可见弹出菜单或 `#root.show-modal` 时让位。
 
 ### 11.5 Phase 3B 验收记录（2026-12-27，生产构建 + Electron 实机）
 - 截图目录 `D:\综合\lx-music-rhine\verification-shots\phase3b-shots\`：`01-stage-overview-light.png`、`02-stage-transition-mid.png`、`03-detail-cover-frosted.png`、`04-detail-cover-clear.png`、`05-archive-index-drawer.png`、`06-stage-overview-dark.png`、`07-rhine-off-original.png`、`08-viewer-exploded.png`、`09-validation-report.md`。
 - 性能与暂停：统一舞台运行 `fps≈240`（CDP 实测，帧计数随时间递增）；抽屉打开 `paused=1 pausedBy=external`，1.1s 间隔两次读取 `frames` 均为 `12220`（delta 0）；合成 `blur` 后 `paused=1 pausedBy=focus`，1s 间隔 `frames` delta 0，`focus` 后恢复 `running`；窗口最小化后 1.2s 间隔帧计数 delta 0，恢复后回到 `fps≈240`；360° 查看器打开时统一舞台 `pausedBy=external`、查看器自身 240fps，Esc 关闭后统一舞台 `running`。
-- 降级与回归：`webglcontextlost` 事件 → `stageState=fallback2d`、`.rhine-stage__fallback` 2D 档案网格出现、`canvas` 数量 0，点「重新载入 3D 舞台 ↗」后恢复 `running`；纯 2D 模式卸载舞台、`canvas=0`、壳层 `opacity=1`、可一键返回；固定 2D 模式同上；关闭 Rhine 皮肤后 `html` 无 `data-rhine*` 属性、`.rhine-stage/.rhine-drawer/.rhine-detail/.rhine-viewer` 全部卸载、`canvas=0`、`#left/#right` 可见，重新启用后恢复 3D 阵列。
+- 降级与回归：`webglcontextlost` 事件 → `stageState=fallback2d`、`.rhine-stage__fallback` 2D 档案网格出现、`canvas` 数量 0，点「重新载入 3D 舞台 ↗」后恢复 `running`；纯 2D 模式卸载舞台、`canvas=0`、壳层 `opacity=1`、可一键返回；固定 2D 模式保留同一 canvas 并暂停（`paused=1 pausedBy=external`、帧计数冻结），返回瞬时恢复；关闭 Rhine 皮肤后 `html` 无 `data-rhine*` 属性、`.rhine-stage/.rhine-drawer/.rhine-detail/.rhine-viewer` 全部卸载、`canvas=0`、`#left/#right` 可见，重新启用后恢复 3D 阵列。
 - 三档视口（CDP viewport 1385×896 / 1114×718 / 828×540）：overview 与 detail HUD/文档无重叠、无横向溢出，828 档 `NO.XXX` 槽宽 58px 仍无裁切；详情解密完成 `phase=clear, clarity=1`、`.document-redaction-window` 数量 0、`• SESSION AUTHORIZED` 仅 1 份。
 - 控制台：各测试场景 `console.error` 与未捕获异常均为 0（仅 LX 在线音源不可用的业务提示日志，非脚本错误）。
 ---
@@ -353,3 +354,21 @@ html[data-rhine='dark'] {
 - 独立解压 `release\_verify_unpacked\LX-Music-Rhine.exe` 直接启动：窗口正常、3D 9×32 阵列渲染、`better-sqlite3` 与原生模块无 ABI 报错（主进程日志确认跳过上游自动更新）、`archive-cassette-13c166c7.glb`（3,565,116 bytes）与 376 个 MiSans woff2 完整、重载后 `console.error` / 未捕获异常 / HTTP >=400 / loadingFailed 均为 0；字体 `document.fonts` 实际加载 33 个字重分片。
 - 端到端热更闭环：本地临时 HTTP 服务提供调整后的 `rhine-manifest.json` 与补丁 ZIP → 设置页保存地址 → 检查到 `2.12.7-rhine.afdc73b` → 下载并应用（135 次进度事件，SHA-256 校验通过，`active/` 含 376 woff2 + GLB + `index.html`/`renderer.js`，无 `.map`/`main.js`）→ 点击「立即热重载生效」加载 `userData/rhine-hot-update/active/index.html`（保留原查询参数），`pendingVerify` 自动置 `false`；本地补丁 ZIP 导入（读取 sidecar `rhine-patch-meta.json`）与立即热重载同样通过；「恢复内置出厂版」回到 `app.asar/dist/index.html` 并清空 `active/` 与状态；故意导入仅含 `BROKEN HOT PATCH` 且不发 `markHealthy` 的坏补丁 → 12 秒后看门狗自动清空 `active/`、记录 `lastError: 热更新加载失败，已自动回滚内置版本：12 秒内未收到渲染层健康心跳` 并自动重载内置版，无白屏。
 - 验收截图目录：`D:\综合\lx-music-rhine\verification-shots\phase6-shots\`（`phase6-exe-main-builtin.png`、`phase6-remote-update-found.png`、`phase6-remote-update-pending.png`、`phase6-hot-active-setting.png`、`phase6-watchdog-auto-rollback.png`）。
+
+---
+
+## 13. 紧急 P0 修复记录（3D 抽屉搜索栏被拖窗区劫持 + 固定 2D 返回 3D / WebGL 生命周期，2026-12-28）
+
+### 13.1 修复内容
+- 拖窗区与搜索聚焦：`RhineStage.vue` 为 `.is-drawer` / `.is-hidden` 下全部 HUD（top/callout/bottom/hints）与画布宿主强制 `opacity:0; visibility:hidden; pointer-events:none !important; -webkit-app-region:no-drag !important`，`.is-detail .rhine-stage__top` 也显式 `no-drag`；`RhineArchiveDrawer.vue` 的 `scheduleFocusSearch()` 兜底选择器改为 `#toolbar input, #view input[type="search"], #view input`，`shell.less` 在 `drawer / fixed2d / perf2d` 下把 `#toolbar` 及其输入控件统一设为 `no-drag`（整窗拖拽由 48px `.rhine-drawer__chrome` 接管）。
+- 解耦固定 2D 与 WebGL 销毁：`App.vue` 的 `showStage` 改为 `rhineState.enabled && !rhineState.perf2d`；固定 2D 不再卸载 `<RhineStage>`，改为 `.is-hidden` 隐藏 + `applyExternalPause()` 增加 `rhineState.fixed2d` 暂停 rAF（`pausedBy=external`、0 GPU 占用、不重建上下文），`RhineStage` 的键盘监听与 9s 数据刷新在 fixed2d 下跳过；只有纯 2D（`perf2d`）才卸载舞台释放资源。
+- WebGL 生命周期与互斥锁：`unifiedStage.ts` 的 `dispose()` 移除 `this.renderer.forceContextLoss()`（保留完整有序释放与 `canvas.remove()`）；`stageState.ts` 新增响应式 `stageUI.stageTransitioning`、`STAGE_SWITCH_DEBOUNCE_MS = 500` 与 `startStageSwitchDebounce / clearStageSwitchDebounce`；`RhineStage.mountStage()` 进入即占锁，`finally` 中等满至少 350ms 且覆盖 500ms 切换窗后释放，所有 `perf2d` / 返回 3D / 固定 2D 控件在切换期间 `disabled` 并显示「3D 舞台切换中…」。
+- 状态机：`RhineArchiveDrawer.returnTo3d()` 原子 `setRhinePerf2d(false); setRhineFixed2d(false); closeArchiveDrawer()`；`requestClose()` 同样清零两种 2D 标志；`toggleFixed2d()` 开启即关闭抽屉、关闭直接 `returnTo3d()`；`SettingRhine` 开启固定 2D / 纯 2D 且抽屉打开时同步关闭；`RhinePlayDetail` 的 2D/3D 切换按钮一并加锁保护。
+- 改动文件：`src/renderer/App.vue`、`src/renderer/rhine/stageState.ts`、`src/renderer/rhine/three/unifiedStage.ts`、`src/renderer/rhine/components/{RhineStage,RhineArchiveDrawer,SettingRhine,RhinePlayDetail}.vue`、`src/renderer/rhine/styles/shell.less`、`docs/RHINE_DESIGN_SPEC.md`。
+
+### 13.2 验收记录（2026-12-28，生产构建 + Electron 实机）
+- ESLint 0 error；`npm run build:renderer` 成功。
+- 3D 搜索栏：`/` 打开抽屉后计算样式 `#toolbar` 为 `no-drag`、`.rhine-stage__top` / 画布宿主为 `hidden + pointer-events:none + no-drag`；真实系统鼠标点击搜索框后聚焦成功，系统级输入「晴天」+ Enter 命中 `#/search?text=晴天&source=kw&type=music` 并返回结果；固定 2D 下同样真实点击输入「稻香」+ Enter 正常搜索。
+- 固定 2D ↔ 返回 3D：从抽屉顶栏与「设置 → RHINE 终端」两条路径各 10 次压测全部通过；进入后同一 canvas 对象保持、`paused=1 pausedBy=external`、帧计数冻结、新建 WebGL 调用 0、`webglcontextlost` 0；返回时 DOM 去隐藏 `≤0.8ms`、host 立刻 `running`，随后帧计数恢复增长，最终 canvas 数 1、控制台 0 报错。
+- 纯 2D ↔ 返回 3D：3 次（顶栏 / 设置页 / 顶栏）全部通过；进入 `perf2d` 立即卸载舞台且 DOM canvas 0，500ms 防抖锁实测 510.7–511.7ms（返回按钮 disabled 且文案「3D 舞台切换中…」），锁期间 synthetic 点击被拦截；返回挂载阶段 `.rhine-stage__transition` 显示「3D 舞台切换中…」、顶栏 3D 工具按钮 disabled，锁定持续 600.8–660.3ms（含 ≥350ms 冷却），16 次快速重入尝试均被拦截；每轮返回仅新建 1 个 `webgl2` 上下文，`WEBGL_lose_context.loseContext()` 调用 0 次、`webglcontextlost` 0 次、canvas 始终 1、3D 恢复 `running` 且帧计数增长，console error / exception 0，无 `forceContextLoss` 或上下文丢失警告。
+- 验收截图：`D:\综合\lx-music-rhine\verification-shots\p0-fix-rhine-p0-*.png`（抽屉搜索、固定 2D 压测、纯 2D 锁定/返回 3D 等 15 张）。

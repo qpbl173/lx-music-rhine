@@ -19,9 +19,36 @@ export const stageUI = reactive({
   fallbackNotice: '',
   reloadNonce: 0,
   stageReady: false,
+  // 3D stage mount/dispose mutex: locks perf2d / return-3D controls to prevent
+  // overlapping WebGL2 context creation while a stage transition is in flight.
+  stageTransitioning: false,
   bootMode: 'none' as BootMode,
   bootNonce: 0,
 })
+
+export const STAGE_SWITCH_DEBOUNCE_MS = 500
+let stageSwitchDebounceTimer = 0
+
+/**
+ * Hold the reactive stage transition lock for the full 500ms switch-debounce
+ * window when perf2d unmounts the 3D stage (and no mountStage() will run).
+ */
+export function startStageSwitchDebounce() {
+  if (stageUI.stageTransitioning) return
+  if (stageSwitchDebounceTimer) window.clearTimeout(stageSwitchDebounceTimer)
+  stageUI.stageTransitioning = true
+  stageSwitchDebounceTimer = window.setTimeout(() => {
+    stageSwitchDebounceTimer = 0
+    stageUI.stageTransitioning = false
+  }, STAGE_SWITCH_DEBOUNCE_MS)
+}
+
+export function clearStageSwitchDebounce() {
+  if (!stageSwitchDebounceTimer) return
+  window.clearTimeout(stageSwitchDebounceTimer)
+  stageSwitchDebounceTimer = 0
+  stageUI.stageTransitioning = false
+}
 
 export function triggerBootStrip() {
   stageUI.bootMode = 'strip'
@@ -124,6 +151,17 @@ function applyStageDom() {
   if (stage === 'drawer') root.dataset.rhineDrawer = stageUI.drawerPhase
   else delete root.dataset.rhineDrawer
 }
+
+watch(
+  () => rhineState.perf2d,
+  (perf2d, prevPerf2d) => {
+    // Entering pure 2D unmounts <RhineStage>; hold the lock for 500ms so the
+    // return-to-3D control cannot be spammed before the WebGL stage is rebuilt.
+    if (perf2d && !prevPerf2d) startStageSwitchDebounce()
+    else if (!perf2d && prevPerf2d) clearStageSwitchDebounce()
+  },
+  { flush: 'sync' },
+)
 
 watch(
   () => [rhineState.enabled, rhineState.perf2d, rhineState.fixed2d, isShowPlayerDetail.value, stageUI.drawerPhase],

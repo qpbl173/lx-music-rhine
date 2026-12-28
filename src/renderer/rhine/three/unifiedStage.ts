@@ -2290,7 +2290,6 @@ export class RhineUnifiedStage {
     this.composer.dispose()
     this.composerTarget.dispose()
     this.renderer.dispose()
-    this.renderer.forceContextLoss()
     canvas.remove()
     this.arrayMeshes.length = 0
     this.arrayMaterials.length = 0
