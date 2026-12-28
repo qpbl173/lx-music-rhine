@@ -372,11 +372,14 @@ export class RhineUnifiedStage {
   private readonly controller = new DecryptionController()
 
   private readonly heroCanvas = document.createElement('canvas')
+  private readonly overviewCoverCanvas = document.createElement('canvas')
   private readonly labelCanvas = document.createElement('canvas')
   private labelTexture: THREE.CanvasTexture | null = null
   private labelMat: THREE.MeshBasicMaterial | null = null
   private labelPlane: THREE.Mesh | null = null
   private coverTexture: THREE.CanvasTexture | null = null
+  private overviewCoverTexture: THREE.CanvasTexture | null = null
+  private lastDrawnOverviewCoverKey = ''
   private coverMaterial: THREE.MeshStandardMaterial | null = null
   private coverMesh: THREE.Mesh | null = null
   private readonly coverLight = new THREE.Color('#ffffff')
@@ -641,10 +644,13 @@ export class RhineUnifiedStage {
 
     this.heroCanvas.width = 2048
     this.heroCanvas.height = 1472
+    this.overviewCoverCanvas.width = 512
+    this.overviewCoverCanvas.height = 368
     this.labelCanvas.width = 1536
     this.labelCanvas.height = 660
     drawArchiveLabel(this.labelCanvas, this.info)
     drawCoverSubstrate(this.heroCanvas, this.info)
+    drawCoverSubstrate(this.overviewCoverCanvas, this.info, null, true)
 
     this.resizeObserver = new ResizeObserver(() => { this.scheduleResize() })
     this.resizeObserver.observe(container)
@@ -775,8 +781,16 @@ export class RhineUnifiedStage {
     this.coverTexture.magFilter = THREE.LinearFilter
     this.coverTexture.anisotropy = maxAnisotropy
     this.textureSet.add(this.coverTexture)
+
+    this.overviewCoverTexture = new THREE.CanvasTexture(this.overviewCoverCanvas)
+    this.overviewCoverTexture.colorSpace = THREE.SRGBColorSpace
+    this.overviewCoverTexture.generateMipmaps = false
+    this.overviewCoverTexture.minFilter = THREE.LinearFilter
+    this.overviewCoverTexture.magFilter = THREE.LinearFilter
+    this.textureSet.add(this.overviewCoverTexture)
+
     this.coverMaterial = new THREE.MeshStandardMaterial({
-      map: this.coverTexture,
+      map: this.overviewCoverTexture,
       color: '#ffffff',
       roughness: 0.9,
       metalness: 0,
@@ -925,12 +939,20 @@ export class RhineUnifiedStage {
       this.pitchFling = 0
       this.controller.restart()
       this.lastClarity = -1
+      if (this.coverMaterial && this.coverTexture) {
+        this.coverMaterial.map = this.coverTexture
+        this.coverMaterial.needsUpdate = true
+      }
       this.flushHeroArt(true)
     } else {
       this.mode = 'overview'
       this.controller.restart()
       this.lastClarity = -1
       this.applyClarity(0)
+      if (this.coverMaterial && this.overviewCoverTexture) {
+        this.coverMaterial.map = this.overviewCoverTexture
+        this.coverMaterial.needsUpdate = true
+      }
       this.targetYaw = 0
       this.targetPitch = 0
       this.yawFling = 0
@@ -966,13 +988,12 @@ export class RhineUnifiedStage {
         this.scheduleOverviewHeroArt()
         return
       }
-      // Once dragging/coasting settles, update BOTH label and frosted cover substrate
-      // so the previewed track shows its own cover behind the glass (zero flicker during motion).
-      this.flushHeroArt(true)
-    }, 150)
+      // Fast 512x368 cover substrate without ctx.filter (<1ms) + label update once settled.
+      this.flushHeroArt(false)
+    }, 220)
   }
 
-  private flushHeroArt(includeCoverSubstrate: boolean) {
+  private flushHeroArt(fullDetailQuality: boolean) {
     const info = this.info
     const baseKey = `${info.index}|${info.name}|${info.singer}|${info.source}|${info.coverUrl ?? ''}`
     const cached = getCachedCover(info.coverUrl)
@@ -987,13 +1008,20 @@ export class RhineUnifiedStage {
         drawArchiveLabel(this.labelCanvas, info, img)
         if (this.labelTexture) this.labelTexture.needsUpdate = true
       }
-      if (includeCoverSubstrate) {
+      if (fullDetailQuality) {
         const coverKey = `${baseKey}|${imgTag}`
         if (coverKey !== this.lastDrawnCoverKey) {
           this.lastDrawnCoverKey = coverKey
           this.drawCoverCalls++
-          drawCoverSubstrate(this.heroCanvas, info, img)
+          drawCoverSubstrate(this.heroCanvas, info, img, false)
           if (this.coverTexture) this.coverTexture.needsUpdate = true
+        }
+      } else {
+        const ovKey = `${baseKey}|${imgTag}`
+        if (ovKey !== this.lastDrawnOverviewCoverKey) {
+          this.lastDrawnOverviewCoverKey = ovKey
+          drawCoverSubstrate(this.overviewCoverCanvas, info, img, true)
+          if (this.overviewCoverTexture) this.overviewCoverTexture.needsUpdate = true
         }
       }
       this.heroArtDirty = false
@@ -2301,6 +2329,7 @@ export class RhineUnifiedStage {
     this.labelMat = null
     this.labelPlane = null
     this.coverTexture = null
+    this.overviewCoverTexture = null
     this.coverMaterial = null
     this.coverMesh = null
     this.overlay = null

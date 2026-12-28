@@ -178,6 +178,7 @@ export function drawCoverSubstrate(
   canvas: HTMLCanvasElement,
   info: ArchiveTrackInfo,
   cover?: HTMLImageElement | null,
+  fastMode = false,
 ) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
@@ -197,12 +198,13 @@ export function drawCoverSubstrate(
     const dx = (W - dw) / 2
     const dy = (H - dh) / 2
     ctx.save()
-    // Clean full-bleed album substrate (no rings occluding it): richer color & lighter warm wash.
-    try { ctx.filter = 'saturate(0.90) contrast(0.97) brightness(1.02) sepia(0.03)' } catch { /* older canvas */ }
+    // Skip expensive CPU Skia ctx.filter pass for frosted overview previews (<1ms vs 60ms+).
+    if (!fastMode) {
+      try { ctx.filter = 'saturate(0.90) contrast(0.97) brightness(1.02) sepia(0.03)' } catch { /* older canvas */ }
+    }
     ctx.drawImage(cover, dx, dy, dw, dh)
 
-    // Subtle warm paper wash so covers harmonize with RhineLabUI paper tonality without muddiness.
-    ctx.filter = 'none'
+    if (!fastMode) ctx.filter = 'none'
     ctx.fillStyle = 'rgba(234, 229, 221, 0.10)'
     ctx.fillRect(0, 0, W, H)
 
