@@ -209,6 +209,13 @@
               <button type="button" title="切换播放模式" @click="cyclePlayMode">↻ <span>{{ playModeLabel }}</span></button>
               <button
                 type="button"
+                class="rhine-rate-btn"
+                :class="{ 'is-active': playbackRate !== 1 }"
+                :title="`切换播放倍速（当前 ${playbackRateLabel}）`"
+                @click="cyclePlaybackRate"
+              >{{ playbackRateLabel }}</button>
+              <button
+                type="button"
                 :class="{ 'is-active': queueOpen }"
                 title="打开当前播放队列"
                 @click="toggleQueueDrawer"
@@ -244,7 +251,7 @@
             </div>
             <div class="rhine-detail__transport">
               <div class="rhine-time">
-                <span class="rhine-time__now"><RhineNumber :value="playProgress.nowPlayTimeStr" :duration="460" /></span>
+                <span class="rhine-time__now">{{ playProgress.nowPlayTimeStr }}</span>
                 <i>/</i>
                 <span class="rhine-time__max">{{ playProgress.maxPlayTimeStr }}</span>
               </div>
@@ -312,7 +319,7 @@ import { computed, reactive, ref, watch, onMounted, onBeforeUnmount, nextTick } 
 import { isPlay, status, statusText, musicInfo, playMusicInfo, playInfo, isShowPlayComment } from '@renderer/store/player/state'
 import { setShowPlayerDetail, setShowPlayComment } from '@renderer/store/player/action'
 import { playProgress } from '@renderer/store/player/playProgress'
-import { appSetting, setTogglePlayMode, setVisibleDesktopLyric, updateSetting } from '@renderer/store/setting'
+import { appSetting, setTogglePlayMode, setVisibleDesktopLyric, savePlaybackRate, updateSetting } from '@renderer/store/setting'
 import { getListMusics } from '@renderer/store/list/listManage'
 import { playList, playNext, playPrev, togglePlay, collectMusic, uncollectMusic } from '@renderer/core/player'
 import { maxWindow } from '@renderer/utils/ipc'
@@ -328,7 +335,6 @@ import { getUnifiedStageHandle, onUnifiedStageFrame, type DetailOverlayRefs } fr
 import { DocumentDecryption } from '../motion/documentDecryption'
 import RhineRollingNumber from './RhineRollingNumber.vue'
 import RhineRollingClock from './RhineRollingClock.vue'
-import RhineNumber from './RhineNumber.vue'
 import RhineVolumeMini from './RhineVolumeMini.vue'
 import { playRhineSfx } from '../audio/sfx'
 import type { DecryptionFrame } from '../three/decryption'
@@ -559,6 +565,15 @@ const playModeLabel = computed(() => MODE_LABEL[appSetting['player.togglePlayMet
 const cyclePlayMode = () => {
   const index = MODE_CYCLE.indexOf(appSetting['player.togglePlayMethod'])
   setTogglePlayMode(MODE_CYCLE[(index + 1) % MODE_CYCLE.length])
+}
+const RATE_CYCLE = [1.0, 1.25, 1.5, 1.75, 2.0, 0.5, 0.75]
+const playbackRate = computed(() => Number(appSetting['player.playbackRate']) || 1)
+const playbackRateLabel = computed(() => `${playbackRate.value.toFixed(playbackRate.value % 1 === 0 ? 1 : 2).replace(/0$/, '')}×`)
+const cyclePlaybackRate = () => {
+  const cur = playbackRate.value
+  const idx = RATE_CYCLE.findIndex(r => Math.abs(r - cur) < 0.01)
+  const next = RATE_CYCLE[(idx + 1) % RATE_CYCLE.length] ?? 1
+  savePlaybackRate(next)
 }
 
 // ---------- progress bar ----------
@@ -1249,14 +1264,16 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
   gap: 4px;
   font-size: 46px;
   font-weight: 700;
-  line-height: .95;
+  line-height: 1.15;
   letter-spacing: 0;
   color: var(--rhine-ink);
   white-space: nowrap;
   overflow: visible;
+  padding-right: 8px;
   .rn-root {
     letter-spacing: 0;
     white-space: pre;
+    overflow: visible;
   }
 }
 .rhine-caption__sub {
@@ -1886,10 +1903,17 @@ html[data-rhine='dark'] .rhine-detail__atmosphere {
   overflow: hidden;
 }
 .rhine-doc__authorized { flex: none; }
+.rhine-rate-btn {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  min-width: 34px;
+  justify-content: center;
+}
 .rhine-doc__reinit {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow: visible;
+  white-space: nowrap;
+  padding: 0 3px;
   text-align: right;
 }
 .rhine-doc__reinit-btn {

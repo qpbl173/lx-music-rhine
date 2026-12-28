@@ -121,11 +121,14 @@ onBeforeUnmount(() => {
 <style lang="less" module>
 .host {
   display: inline-block;
-  line-height: 1;
+  line-height: 1.15;
   letter-spacing: 0;
   font-variant-numeric: tabular-nums;
   vertical-align: baseline;
   white-space: nowrap;
+  overflow: visible;
+  padding-right: 0.1em;
+  padding-bottom: 0.08em;
 
   :global(.rn-root) {
     font-family: inherit;
@@ -133,11 +136,13 @@ onBeforeUnmount(() => {
     line-height: inherit;
     letter-spacing: 0;
     white-space: pre;
+    overflow: visible;
   }
   :global(.rn-slot) {
-    padding-inline: 0.08em;
-    margin-inline-start: -0.08em;
+    padding-inline: 0.12em;
+    margin-inline-start: -0.06em;
     margin-inline-end: 0;
+    overflow: visible;
   }
 }
 </style>

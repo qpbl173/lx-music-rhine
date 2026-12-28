@@ -178,7 +178,17 @@
             <div v-if="currentRealCount === 0" class="rhine-stage__tickbar rhine-stage__tickbar--empty" aria-label="暂无档案">
               <i />
             </div>
-            <div v-else class="rhine-stage__tickbar" role="tablist" :aria-label="`档案槽位 01-${displayCounterTotal}`">
+            <div
+              v-else
+              ref="tickbarRef"
+              class="rhine-stage__tickbar"
+              role="tablist"
+              :aria-label="`档案槽位 01-${displayCounterTotal}`"
+              @pointerdown="onTickbarDown"
+              @pointermove="onTickbarMove"
+              @pointerup="onTickbarUp"
+              @pointercancel="onTickbarUp"
+            >
               <button
                 v-for="tick in tickItems"
                 :key="tick.key"
@@ -335,6 +345,7 @@ const rootRef = ref<HTMLElement | null>(null)
 const hostRef = ref<HTMLElement | null>(null)
 const calloutRef = ref<HTMLElement | null>(null)
 const hoverTagRef = ref<HTMLElement | null>(null)
+const tickbarRef = ref<HTMLElement | null>(null)
 
 // Optical letter positions for "ANALYSIS" ported verbatim from RhineLabUI `brand.ts`.
 const BRAND_ANALYSIS_GLYPHS = [...'ANALYSIS'].map((ch, i) => ({
@@ -732,12 +743,57 @@ async function toggleSelectedSave() {
   }
 }
 
+let tickbarDragging = false
+let tickbarLastRow = -1
+
+function scrubTickbar(clientX: number) {
+  const el = tickbarRef.value
+  const real = currentRealCount.value
+  if (!el || real <= 1) return
+  const rect = el.getBoundingClientRect()
+  if (rect.width <= 0) return
+  const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
+  const targetRow = Math.round(ratio * (real - 1))
+  if (targetRow === tickbarLastRow) return
+  tickbarLastRow = targetRow
+  const nowMs = performance.now()
+  if (nowMs - lastTickSfxMs >= 55) {
+    lastTickSfxMs = nowMs
+    playRhineSfx('tick')
+  }
+  selectCell(selectedLane.value, targetRow)
+}
+
+function onTickbarDown(event: PointerEvent) {
+  if (event.button !== 0 || currentRealCount.value <= 1) return
+  tickbarDragging = true
+  tickbarLastRow = -1
+  ;(event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId)
+  scrubTickbar(event.clientX)
+}
+
+function onTickbarMove(event: PointerEvent) {
+  if (!tickbarDragging) return
+  scrubTickbar(event.clientX)
+}
+
+function onTickbarUp(event: PointerEvent) {
+  if (!tickbarDragging) return
+  tickbarDragging = false
+  tickbarLastRow = -1
+  ;(event.currentTarget as HTMLElement | null)?.releasePointerCapture?.(event.pointerId)
+}
+
 async function activateSelected() {
   const item = selectedItem.value
   if (!item) return
   if (item.kind === 'track') {
+    const playingId = (playMusicInfo.musicInfo as { id?: string } | null)?.id ?? ''
+    const isAlreadyPlaying = !!item.music?.id && item.music.id === playingId
     playRhineSfx('open')
-    await playArchiveItem(item)
+    if (!isAlreadyPlaying) {
+      await playArchiveItem(item)
+    }
     setShowPlayerDetail(true)
     return
   }
@@ -1606,12 +1662,15 @@ html[data-rhine='dark'] .rhine-hover-tag {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;
-  line-height: 1;
+  line-height: 1.15;
+  overflow: visible;
+  padding-right: 6px;
   .rn-root {
     font-family: inherit;
     font-weight: 700;
-    line-height: 1;
+    line-height: 1.15;
     letter-spacing: 0;
+    overflow: visible;
   }
 }
 .rhine-stage__counter-total {
@@ -1673,6 +1732,8 @@ html[data-rhine='dark'] .rhine-hover-tag {
   align-items: center;
   gap: clamp(6px, .6vw, 10px);
   height: 36px;
+  touch-action: none;
+  cursor: ew-resize;
 }
 .rhine-stage__tick {
   appearance: none;
@@ -1708,6 +1769,14 @@ html[data-rhine='dark'] .rhine-hover-tag {
   align-items: center;
   gap: 10px;
   pointer-events: auto;
+}
+@media (min-width: 1120px) {
+  .rhine-stage__column {
+    position: absolute;
+    left: 50%;
+    bottom: 10px;
+    z-index: 2;
+  }
 }
 .rhine-stage__column-copy {
   min-width: 112px;

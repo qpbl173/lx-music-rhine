@@ -966,7 +966,9 @@ export class RhineUnifiedStage {
         this.scheduleOverviewHeroArt()
         return
       }
-      this.flushHeroArt(false)
+      // Once dragging/coasting settles, update BOTH label and frosted cover substrate
+      // so the previewed track shows its own cover behind the glass (zero flicker during motion).
+      this.flushHeroArt(true)
     }, 150)
   }
 
