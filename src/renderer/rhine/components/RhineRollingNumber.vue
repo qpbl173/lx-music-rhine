@@ -139,10 +139,18 @@ onBeforeUnmount(() => {
     overflow: visible;
   }
   :global(.rn-slot) {
-    padding-inline: 0.12em;
-    margin-inline-start: -0.06em;
+    padding-inline: 0.14em;
+    margin-inline-start: -0.07em;
     margin-inline-end: 0;
+    padding-block: 0.14em;
+    margin-block: -0.14em;
+    --rn-edge-fade: 0.03em;
     overflow: visible;
+  }
+  :global(.rn-slot:not([data-rn-wheel])) {
+    overflow: visible;
+    -webkit-mask-image: none;
+    mask-image: none;
   }
 }
 </style>

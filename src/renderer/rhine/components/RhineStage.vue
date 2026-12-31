@@ -1630,7 +1630,7 @@ html[data-rhine='dark'] .rhine-hover-tag {
   z-index: 4;
   left: 34px;
   right: 32px;
-  bottom: 22px;
+  bottom: 26px;
   display: flex;
   align-items: flex-end;
   gap: clamp(18px, 3vw, 56px);
@@ -1647,17 +1647,17 @@ html[data-rhine='dark'] .rhine-hover-tag {
 }
 .rhine-stage__select {
   flex: none;
-  min-width: 122px;
+  min-width: 128px;
   pointer-events: none;
 }
 .rhine-stage__counter {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  margin-top: 8px;
+  margin-top: 6px;
   color: var(--rhine-ink);
   white-space: nowrap;
-  line-height: 1;
+  line-height: 1.2;
 }
 .rhine-stage__counter-main {
   display: inline-flex;
@@ -1667,9 +1667,9 @@ html[data-rhine='dark'] .rhine-hover-tag {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;
-  line-height: 1.15;
+  line-height: 1.25;
   overflow: visible;
-  padding-right: 6px;
+  padding: 2px 6px 2px 0;
   .rn-root {
     font-family: inherit;
     font-weight: 700;
