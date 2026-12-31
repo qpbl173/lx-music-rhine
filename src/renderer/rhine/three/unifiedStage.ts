@@ -326,20 +326,23 @@ function idleWave(row: number, lane: number, time: number) {
 
 interface QualityConfig {
   dprCap: number
+  pixelBudget: number
   msaa: boolean
   aoEnabled: boolean
   aoKernel: number
+  aoScale: number
   bokehEnabled: boolean
+  bokehScale: number
   transmission: boolean
   transmissionScale: number
   shadowSize: number
 }
 
 const QUALITY_PRESETS: Record<RhineQuality, QualityConfig> = {
-  performance: { dprCap: 1.0, msaa: false, aoEnabled: false, aoKernel: 16, bokehEnabled: false, transmission: false, transmissionScale: 0.5, shadowSize: 1024 },
-  balanced: { dprCap: 1.5, msaa: false, aoEnabled: true, aoKernel: 16, bokehEnabled: true, transmission: true, transmissionScale: 0.75, shadowSize: 2048 },
-  high: { dprCap: 2.0, msaa: true, aoEnabled: true, aoKernel: 32, bokehEnabled: true, transmission: true, transmissionScale: 1.0, shadowSize: 2048 },
-  ultra: { dprCap: 2.0, msaa: true, aoEnabled: true, aoKernel: 64, bokehEnabled: true, transmission: true, transmissionScale: 1.0, shadowSize: 4096 },
+  performance: { dprCap: 1.0, pixelBudget: 1_100_000, msaa: false, aoEnabled: false, aoKernel: 16, aoScale: 0.5, bokehEnabled: false, bokehScale: 0.5, transmission: false, transmissionScale: 0.5, shadowSize: 1024 },
+  balanced: { dprCap: 1.5, pixelBudget: 2_200_000, msaa: false, aoEnabled: true, aoKernel: 16, aoScale: 0.5, bokehEnabled: true, bokehScale: 0.5, transmission: true, transmissionScale: 0.75, shadowSize: 2048 },
+  high: { dprCap: 2.0, pixelBudget: 3_200_000, msaa: true, aoEnabled: true, aoKernel: 20, aoScale: 0.6, bokehEnabled: true, bokehScale: 0.65, transmission: true, transmissionScale: 1.0, shadowSize: 2048 },
+  ultra: { dprCap: 2.0, pixelBudget: 5_500_000, msaa: true, aoEnabled: true, aoKernel: 48, aoScale: 0.75, bokehEnabled: true, bokehScale: 0.75, transmission: true, transmissionScale: 1.0, shadowSize: 4096 },
 }
 
 export interface UnifiedStageOptions {
@@ -424,6 +427,8 @@ export class RhineUnifiedStage {
   private lastDrawCoverMs = 0
   private lastDrawLabelMs = 0
   private maxFrameMs = 0
+  private effectiveDpr = 1
+  private renderPixels = 0
   private mode: 'overview' | 'detail' = 'overview'
   private loaded = false
   private active = false
@@ -584,10 +589,13 @@ export class RhineUnifiedStage {
     this.height = Math.max(1, container.clientHeight)
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' })
-    const initDpr = Math.min(window.devicePixelRatio || 1, qcfg.dprCap)
+    const initDpr = this.computeEffectiveDpr(this.width, this.height, this.qualityPreset)
+    this.effectiveDpr = initDpr
+    this.renderPixels = Math.max(1, Math.floor(this.width * initDpr)) * Math.max(1, Math.floor(this.height * initDpr))
     this.renderer.setPixelRatio(initDpr)
     this.renderer.setSize(this.width, this.height, false)
-    this.renderer.transmissionResolutionScale = qcfg.transmissionScale
+    // Overview cards are all frosted (roughness 0.28): 0.5× transmission cuts GPU cost by 75%.
+    this.renderer.transmissionResolutionScale = Math.min(qcfg.transmissionScale, 0.5)
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.autoUpdate = false
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
@@ -610,19 +618,28 @@ export class RhineUnifiedStage {
     canvas.addEventListener('wheel', this.onWheelBound, { passive: false })
 
     this.scene = new THREE.Scene()
+    this.scene.matrixWorldAutoUpdate = false
     this.scene.background = new THREE.Color('#eae5e1')
     this.scene.fog = new THREE.Fog('#eae5e1', 145, 165)
     this.camera = new THREE.PerspectiveCamera(OVERVIEW_FOV_INIT, this.width / this.height, 5, 300)
 
     const msaaSamples = this.renderer.capabilities.isWebGL2 && qcfg.msaa ? 4 : 0
+    const renderW = Math.max(1, Math.floor(this.width * initDpr))
+    const renderH = Math.max(1, Math.floor(this.height * initDpr))
     this.composerTarget = new THREE.WebGLRenderTarget(
-      Math.max(1, Math.floor(this.width * initDpr)),
-      Math.max(1, Math.floor(this.height * initDpr)),
+      renderW,
+      renderH,
       { type: THREE.HalfFloatType, samples: msaaSamples },
     )
     this.composer = new EffectComposer(this.renderer, this.composerTarget)
     this.composer.addPass(new RenderPass(this.scene, this.camera))
-    this.ao = new SharedDepthAO(this.scene, this.camera, this.width, this.height, qcfg.aoKernel)
+    this.ao = new SharedDepthAO(
+      this.scene,
+      this.camera,
+      Math.max(1, Math.floor(renderW * qcfg.aoScale)),
+      Math.max(1, Math.floor(renderH * qcfg.aoScale)),
+      qcfg.aoKernel,
+    )
     this.ao.kernelRadius = 0.40
     this.ao.minDistance = 0.001
     this.ao.maxDistance = 0.09
@@ -914,6 +931,7 @@ export class RhineUnifiedStage {
       mesh.name = `array-${name}`
       mesh.castShadow = name === 'Optical_Diffuser'
       mesh.receiveShadow = true
+      if (name === 'Titanium_Fasteners') mesh.userData.excludeFromAO = true
       mesh.frustumCulled = false
       mesh.count = 0
       this.arrayGroup.add(mesh)
@@ -1020,6 +1038,7 @@ export class RhineUnifiedStage {
       this.pitchFling = 0
       this.controller.restart()
       this.lastClarity = -1
+      this.renderer.transmissionResolutionScale = QUALITY_PRESETS[this.qualityPreset].transmissionScale
       if (this.coverMaterial && this.coverTexture) {
         this.coverMaterial.map = this.coverTexture
         this.coverMaterial.needsUpdate = true
@@ -1034,6 +1053,7 @@ export class RhineUnifiedStage {
       this.controller.restart()
       this.lastClarity = -1
       this.applyClarity(0)
+      this.renderer.transmissionResolutionScale = Math.min(QUALITY_PRESETS[this.qualityPreset].transmissionScale, 0.5)
       if (this.coverMaterial && this.overviewCoverTexture) {
         this.coverMaterial.map = this.overviewCoverTexture
         this.coverMaterial.needsUpdate = true
@@ -1214,16 +1234,27 @@ export class RhineUnifiedStage {
     this.renderer.shadowMap.needsUpdate = true
   }
 
+  private computeEffectiveDpr(width: number, height: number, preset: RhineQuality) {
+    const qcfg = QUALITY_PRESETS[preset]
+    const budgetDpr = Math.sqrt(qcfg.pixelBudget / Math.max(1, width * height))
+    return Math.max(0.5, Math.min(window.devicePixelRatio || 1, qcfg.dprCap, budgetDpr))
+  }
+
+  private targetTransmissionScale(preset: RhineQuality) {
+    const qcfg = QUALITY_PRESETS[preset]
+    return this.mode === 'detail' ? qcfg.transmissionScale : Math.min(qcfg.transmissionScale, 0.5)
+  }
+
   setQuality(preset: RhineQuality) {
     if (this.disposed || preset === this.qualityPreset) return
     this.qualityPreset = preset
     const qcfg = QUALITY_PRESETS[preset]
-    this.renderer.transmissionResolutionScale = qcfg.transmissionScale
+    this.renderer.transmissionResolutionScale = this.targetTransmissionScale(preset)
     this.ao.enabled = qcfg.aoEnabled
     const msaaSamples = this.renderer.capabilities.isWebGL2 && qcfg.msaa ? 4 : 0
     this.smaa.enabled = msaaSamples === 0
     if (this.composerTarget.samples !== msaaSamples) {
-      const dpr = Math.min(window.devicePixelRatio || 1, qcfg.dprCap)
+      const dpr = this.computeEffectiveDpr(this.width, this.height, preset)
       const prev1 = this.composerTarget
       const prev2 = this.composer.renderTarget2
       const next1 = new THREE.WebGLRenderTarget(
@@ -1471,16 +1502,28 @@ export class RhineUnifiedStage {
     const height = Math.max(1, this.pendingResizeH || this.container.clientHeight)
     this.pendingResizeW = 0
     this.pendingResizeH = 0
-    const dpr = Math.min(window.devicePixelRatio || 1, QUALITY_PRESETS[this.qualityPreset].dprCap)
+    const qcfg = QUALITY_PRESETS[this.qualityPreset]
+    const dpr = this.computeEffectiveDpr(width, height, this.qualityPreset)
+    const renderW = Math.max(1, Math.floor(width * dpr))
+    const renderH = Math.max(1, Math.floor(height * dpr))
     this.width = width
     this.height = height
+    this.effectiveDpr = dpr
+    this.renderPixels = renderW * renderH
     this.renderer.setPixelRatio(dpr)
     this.renderer.setSize(width, height, false)
+    this.renderer.transmissionResolutionScale = this.targetTransmissionScale(this.qualityPreset)
     this.composer.setPixelRatio(dpr)
     this.composer.setSize(width, height)
-    this.ao.setSize(Math.max(1, Math.floor(width * dpr)), Math.max(1, Math.floor(height * dpr)))
+    this.ao.setSize(
+      Math.max(1, Math.floor(renderW * qcfg.aoScale)),
+      Math.max(1, Math.floor(renderH * qcfg.aoScale)),
+    )
     this.ao.setSharing(this.ao.enabled && this.bokeh.enabled)
-    this.bokeh.setSize(Math.max(1, Math.floor(width * dpr)), Math.max(1, Math.floor(height * dpr)))
+    this.bokeh.setSize(
+      Math.max(1, Math.floor(renderW * qcfg.bokehScale)),
+      Math.max(1, Math.floor(renderH * qcfg.bokehScale)),
+    )
     this.camera.aspect = width / height
     this.camera.updateProjectionMatrix()
     const rect = this.container.getBoundingClientRect()
@@ -1806,6 +1849,7 @@ export class RhineUnifiedStage {
       bokehUniforms.focus.value = -this.focalPoint.z
       bokehUniforms.aperture.value = THREE.MathUtils.lerp(0.00055, 0.00008, d)
     }
+    this.scene.updateMatrixWorld()
     this.composer.render()
   }
 
@@ -2464,6 +2508,8 @@ export class RhineUnifiedStage {
       momentum: this.archiveMomentum?.motion.phase ?? 'idle',
       quality: this.qualityPreset,
       msaaSamples: this.composerTarget.samples,
+      effectiveDpr: Number(this.effectiveDpr.toFixed(3)),
+      renderPixels: this.renderPixels,
       drawCoverCalls: this.drawCoverCalls,
       lastPickMs: Number(this.lastPickMs.toFixed(3)),
       lastDrawCoverMs: Number(this.lastDrawCoverMs.toFixed(3)),

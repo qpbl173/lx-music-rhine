@@ -56,6 +56,10 @@ export class SharedDepthAO extends SSAOPass {
     }
   }
 
+  isSharing(): boolean {
+    return this.sharing
+  }
+
   setSharing(enabled: boolean) {
     if (enabled === this.sharing) return
     this.normalRenderTarget.dispose()
@@ -99,8 +103,6 @@ export class SharedDepthAO extends SSAOPass {
 }
 
 export class SharedDepthBokeh extends BokehPass {
-  private viewW = 1
-  private viewH = 1
   private readonly quad: FullScreenQuad
   private readonly source: () => SharedDepthAO
 
@@ -115,12 +117,6 @@ export class SharedDepthBokeh extends BokehPass {
     this.quad = new FullScreenQuad(this.materialBokeh)
   }
 
-  override setSize(width: number, height: number) {
-    super.setSize(width, height)
-    this.viewW = width
-    this.viewH = height
-  }
-
   override render(
     renderer: THREE.WebGLRenderer,
     write: THREE.WebGLRenderTarget,
@@ -130,7 +126,9 @@ export class SharedDepthBokeh extends BokehPass {
   ) {
     const ao = this.source()
     const uniforms = this.uniforms as Record<string, { value: unknown }>
-    if (!ao.enabled || ao.width !== this.viewW || ao.height !== this.viewH) {
+    // Always reuse downsampled packed depth from SharedDepthAO via hardware bilinear
+    // filtering — zero extra full-scene depth pass for low-frequency Bokeh.
+    if (!ao.enabled || !ao.isSharing()) {
       super.render(renderer, write, read, delta, mask)
       return
     }
