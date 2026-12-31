@@ -138,19 +138,26 @@ onBeforeUnmount(() => {
     white-space: pre;
     overflow: visible;
   }
-  :global(.rn-slot) {
-    padding-inline: 0.14em;
-    margin-inline-start: -0.07em;
-    margin-inline-end: 0;
-    padding-block: 0.14em;
-    margin-block: -0.14em;
-    --rn-edge-fade: 0.03em;
+  :global(.rn-visual) {
     overflow: visible;
+  }
+  :global(.rn-slot) {
+    padding-inline: 0.16em;
+    margin-inline-start: -0.08em;
+    margin-inline-end: 0;
+    padding-block: 0.24em;
+    margin-block: -0.24em;
+    --rn-edge-fade: 0px;
+    overflow: visible;
+    overflow-x: visible;
+    overflow-y: clip;
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
   }
   :global(.rn-slot:not([data-rn-wheel])) {
     overflow: visible;
-    -webkit-mask-image: none;
-    mask-image: none;
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
   }
 }
 </style>
