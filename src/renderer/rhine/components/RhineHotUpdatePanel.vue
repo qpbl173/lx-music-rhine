@@ -33,7 +33,7 @@
           type="url"
           class="rhine-hotupdate__input"
           spellcheck="false"
-          placeholder="https://github.com/qpbl173/&lt;repo&gt;/releases/latest/download/rhine-manifest.json"
+          placeholder="https://github.com/qpbl173/lx-music-rhine/releases/latest/download/rhine-manifest.json"
           :disabled="hotBusy || hotApplying"
           @keyup.enter="saveManifestUrl(true)"
         />

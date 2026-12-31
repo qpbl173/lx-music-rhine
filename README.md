@@ -1,167 +1,112 @@
-<p align="center"><a href="https://github.com/lyswhut/lx-music-desktop"><img width="200" src="https://github.com/lyswhut/lx-music-desktop/blob/master/doc/images/icon.png" alt="lx-music logo"></a></p>
+# LX Music · Rhine Edition
 
-<h1 align="center">LX Music 桌面版</h1>
+基于 [lyswhut/lx-music-desktop](https://github.com/lyswhut/lx-music-desktop)（`v2.12.7`）底座，参考 [LBEILC/RhineLabUI](https://github.com/LBEILC/RhineLabUI) 重构的 **3D 莱茵生命终端风格**音乐播放器桌面端。
 
-<p align="center">
-  <a href="https://github.com/lyswhut/lx-music-desktop/releases"><img src="https://img.shields.io/github/release/lyswhut/lx-music-desktop" alt="Release version"></a>
-  <a href="https://github.com/lyswhut/lx-music-desktop/actions/workflows/release.yml"><img src="https://github.com/lyswhut/lx-music-desktop/workflows/Build/badge.svg" alt="Build status"></a>
-  <a href="https://github.com/lyswhut/lx-music-desktop/actions/workflows/beta-pack.yml"><img src="https://github.com/lyswhut/lx-music-desktop/workflows/Build%20Beta/badge.svg" alt="Build status"></a>
-  <a href="https://electronjs.org/releases/stable"><img src="https://img.shields.io/github/package-json/dependency-version/lyswhut/lx-music-desktop/dev/electron/master" alt="Electron version"></a>
-  <!-- <a href="https://github.com/lyswhut/lx-music-desktop/releases"><img src="https://img.shields.io/github/downloads/lyswhut/lx-music-desktop/latest/total" alt="Downloads"></a> -->
-  <a href="https://github.com/lyswhut/lx-music-desktop/tree/dev"><img src="https://img.shields.io/github/package-json/v/lyswhut/lx-music-desktop/dev" alt="Dev branch version"></a>
-  <!-- <a href="https://github.com/lyswhut/lx-music-desktop/blob/master/LICENSE"><img src="https://img.shields.io/github/license/lyswhut/lx-music-desktop" alt="License"></a> -->
-</p>
-
-<!-- [![GitHub release][1]][2]
-[![Build status][3]][4]
-[![GitHub Releases Download][5]][6]
-[![dev branch][7]][8]
-[![GitHub license][9]][10] -->
-
-<!-- [1]: https://img.shields.io/github/release/lyswhut/lx-music-desktop
-[2]: https://github.com/lyswhut/lx-music-desktop/releases
-[3]: https://ci.appveyor.com/api/projects/status/flrsqd5ymp8fnte5?svg=true
-[4]: https://ci.appveyor.com/project/lyswhut/lx-music-desktop
-[5]: https://img.shields.io/github/downloads/lyswhut/lx-music-desktop/latest/total
-[5]: https://img.shields.io/github/downloads/lyswhut/lx-music-desktop/total
-[6]: https://github.com/lyswhut/lx-music-desktop/releases
-[7]: https://img.shields.io/github/package-json/v/lyswhut/lx-music-desktop/dev
-[8]: https://github.com/lyswhut/lx-music-desktop/tree/dev
-[9]: https://img.shields.io/github/license/lyswhut/lx-music-desktop
-[10]: https://github.com/lyswhut/lx-music-desktop/blob/master/LICENSE -->
-
-<p align="center">一个基于 Electron & Vue 开发的音乐软件</p>
-
-## 说明
-
-所用技术栈：
-
-- Electron 30+
-- Vue 3
-
-已支持的平台：
-
-- Linux
-- macOS
-- Windows 7 及以上
-
-*移动版项目地址：https://github.com/lyswhut/lx-music-mobile*
-
-> [!NOTE]
-> 目前新项目 [Any Listen](https://github.com/any-listen/any-listen) 的桌面版、Web 版已实现 LX Music 的大部分功能，并额外支持 WebDAV 歌曲播放、WebDAV 数据同步、独立播放列表等功能。
-> 我们以后的开发精力将主要集中在新项目上，之前大家在 LX Music 提的功能我们也会考虑在新项目中添加。
-> 对于日常使用 LX Music 的人可以试试迁移到 Any Listen，若遇到任何问题可以发 issue 反馈。
->
-> 关于我们开发新项目的原因，可以参考：[LX Music 项目发展调整与新项目计划](https://github.com/lyswhut/lx-music-desktop/issues/1912)。
-
-软件变化请查看[更新日志](https://github.com/lyswhut/lx-music-desktop/blob/master/CHANGELOG.md)。
-
-软件下载请查看 [GitHub Releases](https://github.com/lyswhut/lx-music-desktop/releases)。
-
-使用常见问题请参阅[桌面版常见问题](https://lyswhut.github.io/lx-music-doc/desktop/faq)。
-
-目前本项目的原始发布地址只有 [**GitHub**](https://github.com/lyswhut/lx-music-desktop/releases)，其他渠道均为第三方转载发布，与本项目无关！
-
-为了提高使用门槛，本软件内的默认设置、UI 操作不以新手友好为目标，所以使用前建议先根据你的喜好浏览调整一遍软件设置，阅读一遍[音乐播放列表机制](https://lyswhut.github.io/lx-music-doc/desktop/faq/playlist)及[可用的鼠标、键盘快捷操作](https://lyswhut.github.io/lx-music-doc/desktop/faq/hotkey)。
-
-### Scheme URL 支持
-
-从 v1.17.0 起支持 Scheme URL，可以使用此功能在浏览器等场景下调用 LX Music，我们开发了一个[油猴脚本](https://github.com/lyswhut/lx-music-script#readme)配套使用。
-
-脚本安装地址：[LX Music 辅助脚本](https://greasyfork.org/zh-CN/scripts/438148)。
-
-若你想自己调用 LX Music，可以参考文档「[Scheme URL 支持](https://lyswhut.github.io/lx-music-doc/desktop/scheme-url)」部分。
-
-### 数据同步服务
-
-从 v2.2.0 起，我们发布了一个独立的[数据同步服务](https://github.com/lyswhut/lx-music-sync-server#readme)。如果你有服务器，可以将其部署到服务器上作为私人多端同步服务使用，详情看该项目说明。
-
-### 开放 API 支持
-
-从 v2.7.0 起支持开放 API 服务。启用该功能后，将会在本地启动一个 HTTP 服务，提供播放器相关的接口供第三方软件调用，详情看文档「[开放 API 服务](https://lyswhut.github.io/lx-music-doc/desktop/open-api)」部分。
-
-### 数据存储目录
-
-默认情况下，软件的数据存储在：
-
-- Linux：`$XDG_CONFIG_HOME/lx-music-desktop` 或 `~/.config/lx-music-desktop`
-- macOS：`~/Library/Application Support/lx-music-desktop`
-- Windows：`%APPDATA%/lx-music-desktop`
-
-在 Windows 平台上，若程序文件夹中存在 `portable` 文件夹，则自动使用此文件夹作为数据存储文件夹（适用于 v1.17.0 及以上版本）。
-
-## 用户界面
-
-<p><img width="100%" src="./doc/images/app.png" alt="lx-music desktop UI"></p>
-
-## 贡献代码
-
-本项目欢迎 PR，但为了 PR 能顺利合并，需要注意以下几点：
-
-- 对于添加新功能的 PR，建议在提交 PR 前先创建 Issue 进行说明，以确认该功能是否确实需要。
-- 对于修复 bug 的 PR，请提供修复前后的说明及重现方式。
-- 对于其他类型的 PR，则适当附上说明。
-
-贡献代码步骤：
-
-1. 参照[源码使用方法](https://lyswhut.github.io/lx-music-doc/desktop/use-source-code)设置开发环境；
-2. 克隆本仓库代码并切换至 `dev` 分支进行开发；
-3. 提交 PR 至 `dev` 分支。
-
-## 源码使用方法
-
-请参阅：<https://lyswhut.github.io/lx-music-doc/desktop/use-source-code>
-
-## 项目协议
-
-本项目基于 [Apache License 2.0](https://github.com/lyswhut/lx-music-desktop/blob/master/LICENSE) 许可证发行，以下协议是对于 Apache License 2.0 的补充，如有冲突，以以下协议为准。
+> **免责与非商业声明**：本项目为非官方、非商业性质的前端界面重构，与鹰角网络（Hypergryph）及 LX Music 官方均无隶属关系。完整第三方署名与许可证见 [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md)。
 
 ---
 
-*词语约定：本协议中的“本项目”指 LX Music（洛雪音乐助手）桌面版项目；“使用者”指签署本协议的使用者；“官方音乐平台”指对本项目内置的包括酷我、酷狗、咪咕等音乐源的官方平台统称；“版权数据”指包括但不限于图像、音频、名字等在内的他人拥有所属版权的数据。*
+## 实机预览
 
-### 一、数据来源
+### 一级 3D 档案阵列（亮色磨砂透射）
+![3D Archive Overview](./docs/screenshots/01-3d-overview-light.png)
 
+### 二级纯专辑封面透明玻璃详情页 & 对角解密动效
+![Detail Glass Decryption](./docs/screenshots/02-detail-glass-decrypt.png)
+
+### 统一顶栏 2D 曲库索引抽屉
+![2D Archive Drawer](./docs/screenshots/03-2d-archive-drawer.png)
+
+---
+
+## 核心特性
+
+- **9×32 物理透射 3D 档案阵列**：暖米象牙白磨砂玻璃与焦糖色内部吸收渐变，结合降采样 SSAO、Bokeh 景深、像素预算自适应 DPR 与 12 面体代理射线检测，兼顾通透质感与高帧率滑动体验。
+- **1→2 级无缝镜头转场**：单 WebGL 上下文统一驱动总览阵列与详情页，点击抽屉平滑升起推近镜头，随时按 `Esc` 返回。
+- **纯专辑封面透明玻璃详情页**：移除内部遮挡双环，呈现高清纯专辑封面、斜对角解密扫描线、盖板磨砂→清晰过渡、正文黑条逐行揭示及拖拽旋转回弹。
+- **亮 / 暗双色与一键还原原版**：内置暖灰纸面亮色与观测台暗色主题；在「设置 → RHINE 终端」关闭皮肤总开关即可 100% 还原原版 LX Music 界面。
+- **完整日常听歌交互**：
+  - 3D 一级页面左下角动态总数、刻度条按住拖曳选歌、悬停微型档案签、快捷收藏、右下角免切屏微播控与音量滑轨、一键定位当前播放队列；
+  - 2D 队列支持当前播放歌单同步与第 2 列自建歌单切换；
+  - 二级详情页内置侧滑当前播放队列、倍速切换、译文/罗马音双语开关与独立音量微调。
+- **四档画质热切与 2D 降级**：支持 `性能 / 均衡 / 高清（默认） / 极高` 实时热切换，也支持固定 2D 曲库模式或纯 2D 超级性能模式（彻底释放 WebGL）。
+- **独立 Web Audio 玻璃交互音效**：纯程序合成轻脆玻璃提示音，默认关闭，独立 `AudioContext` 绝不干扰歌曲音频流（不包含任何 BGM）。
+- **免安装绿色 EXE 与双通道热更新**：提供单目录解压即用的绿色便携包，内置「设置 → 软件更新」在线检查与离线 `.zip` 补丁热更新（含 SHA-256 校验与 12 秒看门狗自动回滚）。
+
+---
+
+## 下载与使用
+
+1. 前往 **[GitHub Releases](https://github.com/qpbl173/lx-music-rhine/releases)** 下载最新版免安装绿色包（`LX-Music-Rhine-v*-win-x64-portable.zip`）。
+2. 解压到任意英文或中文目录，双击 `LX-Music-Rhine.exe` 即可运行。
+3. **便携数据目录**：程序目录旁存在 `portable/` 文件夹时，自动将配置、歌单与热更新文件收口在便携目录内，不污染系统 `%APPDATA%`。
+4. **前端热更新（免重装升级）**：
+   - 打开「设置 → 软件更新」；
+   - 默认已绑定在线更新源 `https://github.com/qpbl173/lx-music-rhine/releases/latest/download/rhine-manifest.json`（也可自行修改或留空清除）；
+   - 点击「检查远程热更新」或「导入本地补丁包 (.zip)」，校验通过后点击「立即热重载生效」即可无缝升级。
+
+---
+
+## 本地开发与打包
+
+环境要求：Node.js `>= 22`、npm `>= 8.5.2`。
+
+```bash
+# 安装依赖
+npm install
+
+# 启动开发环境
+npm run dev
+
+# 打包 Windows x64 免安装绿色 ZIP
+npm run pack:rhine:zip
+
+# 打包前端热更新补丁 ZIP + rhine-manifest.json
+npm run pack:rhine:patch
+```
+
+---
+
+## 开源协议与致谢
+
+- 主协议：本项目基于 [Apache License 2.0](./LICENSE) 发行。
+- 第三方声明与完整署名：请参阅 [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md)（致谢 `lyswhut/lx-music-desktop`、`LBEILC/RhineLabUI`、`MiSans`、`@kitlangton/rolling-number` 及 Three.js / Vue 3 / Electron 社区）。
+
+### LX Music 上游补充协议
+
+以下协议沿用自上游项目 [lyswhut/lx-music-desktop](https://github.com/lyswhut/lx-music-desktop)，作为对于 Apache License 2.0 的补充，如有冲突，以以下协议为准：
+
+*词语约定：本协议中的“本项目”指 LX Music（洛雪音乐助手）桌面版项目及其衍生重构；“使用者”指使用本项目的用户；“官方音乐平台”指内置音乐源对应的官方平台统称；“版权数据”指包括但不限于图像、音频、名字等在内的他人拥有所属版权的数据。*
+
+#### 一、数据来源
 1.1 本项目的各官方平台在线数据来源原理是从其公开服务器中拉取数据（与未登录状态在官方平台 APP 获取的数据相同），经过对数据简单地筛选与合并后进行展示，因此本项目不对数据的合法性、准确性负责。
 
 1.2 本项目本身没有获取某个音频数据的能力，本项目使用的在线音频数据来源来自软件设置内“自定义源”设置所选择的“源”返回的在线链接。例如播放某首歌，本项目所做的只是将希望播放的歌曲名、艺术家等信息传递给“源”，若“源”返回了一个链接，则本项目将认为这就是该歌曲的音频数据而进行使用，至于这是不是正确的音频数据本项目无法校验其准确性，所以使用本项目的过程中可能会出现希望播放的音频与实际播放的音频不对应或者无法播放的问题。
 
 1.3 本项目的非官方平台数据（例如“我的列表”内列表）来自使用者本地系统或者使用者连接的同步服务，本项目不对这些数据的合法性、准确性负责。
 
-### 二、版权数据
-
+#### 二、版权数据
 2.1 使用本项目的过程中可能会产生版权数据。对于这些版权数据，本项目不拥有它们的所有权。为了避免侵权，使用者务必在 **24 小时内** 清除使用本项目的过程中所产生的版权数据。
 
-### 三、音乐平台别名
+#### 三、音乐平台别名
+3.1 本项目内的官方音乐平台别名为本项目内对官方音乐平台的一个称呼，不包含恶意。如果官方音乐平台觉得不妥，可联系上游或本项目更改或移除。
 
-3.1 本项目内的官方音乐平台别名为本项目内对官方音乐平台的一个称呼，不包含恶意。如果官方音乐平台觉得不妥，可联系本项目更改或移除。
+#### 四、资源使用
+4.1 本项目内使用的部分包括但不限于字体、图片等资源来源于互联网。如果出现侵权可联系移除。
 
-### 四、资源使用
-
-4.1 本项目内使用的部分包括但不限于字体、图片等资源来源于互联网。如果出现侵权可联系本项目移除。
-
-### 五、免责声明
-
+#### 五、免责声明
 5.1 由于使用本项目产生的包括由于本协议或由于使用或无法使用本项目而引起的任何性质的任何直接、间接、特殊、偶然或结果性损害（包括但不限于因商誉损失、停工、计算机故障或故障引起的损害赔偿，或任何及所有其他商业损害或损失）由使用者负责。
 
-### 六、使用限制
-
+#### 六、使用限制
 6.1 本项目完全免费，且开源发布于 GitHub 面向全世界人用作对技术的学习交流。本项目不对项目内的技术可能存在违反当地法律法规的行为作保证。
 
 6.2 **禁止在违反当地法律法规的情况下使用本项目。** 对于使用者在明知或不知当地法律法规不允许的情况下使用本项目所造成的任何违法违规行为由使用者承担，本项目不承担由此造成的任何直接、间接、特殊、偶然或结果性责任。
 
-### 七、版权保护
-
+#### 七、版权保护
 7.1 音乐平台不易，请尊重版权，支持正版。
 
-### 八、非商业性质
-
+#### 八、非商业性质
 8.1 本项目仅用于对技术可行性的探索及研究，不接受任何商业（包括但不限于广告等）合作及捐赠。
 
-### 九、接受协议
-
+#### 九、接受协议
 9.1 若你使用了本项目，即代表你接受本协议。
-
----
-
-若对此有疑问请 mail to: lyswhut+qq.com (请将 `+` 替换为 `@`)

@@ -95,7 +95,7 @@ const createDefaultState = (): RhineHotUpdateState => ({
   activeVersion: null,
   activeSha256: null,
   activeAt: null,
-  manifestUrl: '',
+  manifestUrl: 'https://github.com/qpbl173/lx-music-rhine/releases/latest/download/rhine-manifest.json',
   pendingVerify: false,
   lastError: null,
   builtinVersion: app.getVersion(),

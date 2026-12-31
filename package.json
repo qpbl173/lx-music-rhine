@@ -1,7 +1,15 @@
 {
   "name": "lx-music-desktop",
   "version": "2.12.7",
-  "description": "一个免费的音乐查找助手",
+  "description": "LX Music · Rhine Edition — 3D 莱茵生命终端风格音乐播放器",
+  "homepage": "https://github.com/qpbl173/lx-music-rhine",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/qpbl173/lx-music-rhine.git"
+  },
+  "bugs": {
+    "url": "https://github.com/qpbl173/lx-music-rhine/issues"
+  },
   "main": "./dist/main.js",
   "scripts": {
     "pack": "node build-config/pack.js && npm run pack:win:setup:x64",
