@@ -44,6 +44,7 @@ function rebuild() {
     format: { minimumIntegerDigits: props.digits, useGrouping: false },
   })
   controller.finish()
+  parentSignature = readParentSignature()
 }
 
 function scheduleRebuild() {
@@ -51,7 +52,6 @@ function scheduleRebuild() {
   window.clearTimeout(rebuildTimer)
   rebuildTimer = window.setTimeout(() => {
     rebuildTimer = 0
-    parentSignature = ''
     void nextTick(rebuild)
   }, 40)
 }
@@ -60,7 +60,7 @@ function readParentSignature() {
   const parent = host.value?.parentElement
   if (!parent) return ''
   const style = window.getComputedStyle(parent)
-  return `${parent.clientWidth}x${parent.clientHeight}|${style.fontSize}|${style.fontFamily}`
+  return `${style.fontSize}|${style.fontFamily}|${style.fontWeight}`
 }
 
 function onFontsChanged() {
@@ -142,13 +142,13 @@ onBeforeUnmount(() => {
     overflow: visible;
   }
   :global(.rn-slot) {
+    box-sizing: content-box !important;
     padding-inline: 0.16em;
-    margin-inline-start: -0.08em;
+    margin-inline-start: -0.16em;
     margin-inline-end: 0;
-    padding-block: 0.24em;
-    margin-block: -0.24em;
+    padding-block: 0.18em;
+    margin-block: -0.18em;
     --rn-edge-fade: 0px;
-    overflow: visible;
     overflow-x: visible;
     overflow-y: clip;
     -webkit-mask-image: none !important;
