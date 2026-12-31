@@ -334,7 +334,7 @@ import {
   archiveColumnCountLabel,
   type ArchiveItem,
 } from '../archiveData'
-import type { ArchiveTrackInfo } from '../three/label'
+import { loadCoverPreview, type ArchiveTrackInfo } from '../three/label'
 import type { RhineUnifiedStage } from '../three/unifiedStage'
 import RhineRollingNumber from './RhineRollingNumber.vue'
 import RhineRollingClock from './RhineRollingClock.vue'
@@ -567,6 +567,11 @@ async function mountStage() {
           selectedRow.value = nextRow
           columnMemory[nextLane] = nextRow
           void activateSelected()
+        },
+        onHoverPrefetch: (lane, slot) => {
+          const list = archiveDeck.columns[wrap(lane, 5)]
+          const item = list?.[wrap(slot, Math.max(1, list.length))]
+          if (item?.coverUrl) void loadCoverPreview(item.coverUrl)
         },
         onFrame: (frame, clarity, detail) => {
           emitUnifiedStageFrame(frame, detail)

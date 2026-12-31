@@ -15,7 +15,16 @@ import {
   SCAN_TO,
   type DecryptionFrame,
 } from './decryption'
-import { drawArchiveLabel, drawCoverSubstrate, getCachedCover, loadCover, type ArchiveTrackInfo } from './label'
+import {
+  drawArchiveLabel,
+  drawCoverSubstrate,
+  getCachedCover,
+  getCachedCoverPreview,
+  loadCover,
+  loadCoverPreview,
+  type ArchiveTrackInfo,
+  type CoverSource,
+} from './label'
 import { ArchiveDrag, ArchivePlaneMomentum, type DragPosition, type DragProjection } from './archiveDrag'
 import { emitHoverTag, emitStageAnchor, type DetailOverlayRefs } from '../stageBridge'
 import type { RhineQuality } from '../theme'
@@ -344,6 +353,7 @@ export interface UnifiedStageOptions {
   onError?: (message: string) => void
   onSelectCell?: (lane: number, row: number) => void
   onActivateCell?: (lane: number, row: number) => void
+  onHoverPrefetch?: (lane: number, slot: number) => void
   onFrame?: (frame: DecryptionFrame, clarity: number, detail: number) => void
 }
 
@@ -367,6 +377,12 @@ export class RhineUnifiedStage {
   private readonly hero = new THREE.Group()
   private readonly arrayMeshes: THREE.InstancedMesh[] = []
   private readonly arrayMaterials: ArrayMaterialEntry[] = []
+  private readonly outgoingSpecs: Array<{ geometry: THREE.BufferGeometry, mat: THREE.MeshStandardMaterial, name: string }> = []
+  private readonly hitProxyGeo: THREE.BoxGeometry
+  private readonly hitProxyMat: THREE.MeshBasicMaterial
+  private arrayHitProxy: THREE.InstancedMesh | null = null
+  private readonly heroHitProxy: THREE.Mesh
+  private readonly outgoingHitProxy: THREE.Mesh
   private heroHitMeshes: THREE.Mesh[] = []
   private readonly entries: MeshEntry[] = []
   private readonly controller = new DecryptionController()
@@ -374,7 +390,10 @@ export class RhineUnifiedStage {
   private readonly heroCanvas = document.createElement('canvas')
   private readonly overviewCoverCanvas = document.createElement('canvas')
   private readonly labelCanvas = document.createElement('canvas')
+  private readonly overviewLabelCanvas = document.createElement('canvas')
   private labelTexture: THREE.CanvasTexture | null = null
+  private overviewLabelTexture: THREE.CanvasTexture | null = null
+  private lastDrawnOverviewLabelKey = ''
   private labelMat: THREE.MeshBasicMaterial | null = null
   private labelPlane: THREE.Mesh | null = null
   private coverTexture: THREE.CanvasTexture | null = null
@@ -384,10 +403,14 @@ export class RhineUnifiedStage {
   private coverMesh: THREE.Mesh | null = null
   private readonly coverLight = new THREE.Color('#ffffff')
   private readonly coverDark = new THREE.Color('#6f7a7d')
+  private readonly outgoingLightColors = new Map<string, THREE.Color>()
+  private readonly outgoingDarkColors = new Map<string, THREE.Color>()
 
   private info: ArchiveTrackInfo
   private coverToken = 0
   private heroArtTimer = 0
+  private heroArtRaf = 0
+  private heroLabelRaf = 0
   private heroArtDirty = false
   private lastDrawnLabelKey = ''
   private lastDrawnCoverKey = ''
@@ -397,6 +420,9 @@ export class RhineUnifiedStage {
   private containerTop = 0
   private wasMovingFast = false
   private drawCoverCalls = 0
+  private lastPickMs = 0
+  private lastDrawCoverMs = 0
+  private lastDrawLabelMs = 0
   private maxFrameMs = 0
   private mode: 'overview' | 'detail' = 'overview'
   private loaded = false
@@ -642,13 +668,24 @@ export class RhineUnifiedStage {
     this.hero.name = 'archive-hero'
     this.scene.add(this.hero)
 
+    // Lightweight 12-triangle raycast proxies (never added to scene; zero draw cost).
+    this.hitProxyGeo = new THREE.BoxGeometry(5.0, 3.7, 0.34)
+    this.hitProxyGeo.translate(0, 1.85, 0)
+    this.hitProxyMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })
+    this.heroHitProxy = new THREE.Mesh(this.hitProxyGeo, this.hitProxyMat)
+    this.heroHitProxy.userData.isHero = true
+    this.outgoingHitProxy = new THREE.Mesh(this.hitProxyGeo, this.hitProxyMat)
+
     this.heroCanvas.width = 2048
     this.heroCanvas.height = 1472
-    this.overviewCoverCanvas.width = 512
-    this.overviewCoverCanvas.height = 368
+    this.overviewCoverCanvas.width = 384
+    this.overviewCoverCanvas.height = 276
     this.labelCanvas.width = 1536
     this.labelCanvas.height = 660
+    this.overviewLabelCanvas.width = 512
+    this.overviewLabelCanvas.height = 220
     drawArchiveLabel(this.labelCanvas, this.info)
+    drawArchiveLabel(this.overviewLabelCanvas, this.info, null, true)
     drawCoverSubstrate(this.heroCanvas, this.info)
     drawCoverSubstrate(this.overviewCoverCanvas, this.info, null, true)
 
@@ -759,8 +796,16 @@ export class RhineUnifiedStage {
     this.labelTexture.magFilter = THREE.LinearFilter
     this.labelTexture.anisotropy = maxAnisotropy
     this.textureSet.add(this.labelTexture)
+
+    this.overviewLabelTexture = new THREE.CanvasTexture(this.overviewLabelCanvas)
+    this.overviewLabelTexture.colorSpace = THREE.SRGBColorSpace
+    this.overviewLabelTexture.generateMipmaps = false
+    this.overviewLabelTexture.minFilter = THREE.LinearFilter
+    this.overviewLabelTexture.magFilter = THREE.LinearFilter
+    this.textureSet.add(this.overviewLabelTexture)
+
     this.labelMat = new THREE.MeshBasicMaterial({
-      map: this.labelTexture,
+      map: this.overviewLabelTexture,
       transparent: true,
       depthWrite: false,
       toneMapped: false,
@@ -875,6 +920,35 @@ export class RhineUnifiedStage {
       this.arrayMeshes.push(mesh)
       this.arrayMaterials.push({ mat, themeAmount, name })
       this.materialSet.add(mat)
+
+      // Pre-built opaque non-transmissive material for outgoing lowering cards
+      // (zero shader recompilation & zero extra transmission pass on click).
+      const outLight = name === 'Frosted_Polymer'
+        ? new THREE.Color('#efe3d3')
+        : name === 'Optical_Diffuser'
+          ? new THREE.Color('#806447')
+          : name === 'Ivory_Edges'
+            ? new THREE.Color('#fff5e9')
+            : name === 'Index_Inlay'
+              ? new THREE.Color('#e4d6c5')
+              : mat.color.clone()
+      const outDark = new THREE.Color(DARK_ARRAY_SURFACES[name] ?? '#626b70')
+      const outMat = new THREE.MeshStandardMaterial({
+        color: outLight.clone().lerp(outDark, this.themeCurrent),
+        roughness: name === 'Frosted_Polymer' ? 0.42 : mat.roughness,
+        metalness: mat.metalness,
+        side: THREE.FrontSide,
+      })
+      this.outgoingLightColors.set(name, outLight)
+      this.outgoingDarkColors.set(name, outDark)
+      this.outgoingSpecs.push({ geometry, mat: outMat, name })
+      this.materialSet.add(outMat)
+    }
+    if (sharedMatrix) {
+      this.arrayHitProxy = new THREE.InstancedMesh(this.hitProxyGeo, this.hitProxyMat, this.instanceCapacity)
+      this.arrayHitProxy.instanceMatrix = sharedMatrix
+      this.arrayHitProxy.frustumCulled = false
+      this.arrayHitProxy.count = 0
     }
   }
 
@@ -888,6 +962,13 @@ export class RhineUnifiedStage {
     for (const mesh of this.arrayMeshes) {
       mesh.dispose()
       mesh.instanceMatrix = nextAttr
+    }
+    if (this.arrayHitProxy) {
+      this.arrayHitProxy.dispose()
+      this.arrayHitProxy = new THREE.InstancedMesh(this.hitProxyGeo, this.hitProxyMat, nextCap)
+      this.arrayHitProxy.instanceMatrix = nextAttr
+      this.arrayHitProxy.frustumCulled = false
+      this.arrayHitProxy.count = this.drawnCells.length
     }
     this.instanceCapacity = nextCap
   }
@@ -943,6 +1024,10 @@ export class RhineUnifiedStage {
         this.coverMaterial.map = this.coverTexture
         this.coverMaterial.needsUpdate = true
       }
+      if (this.labelMat && this.labelTexture) {
+        this.labelMat.map = this.labelTexture
+        this.labelMat.needsUpdate = true
+      }
       this.flushHeroArt(true)
     } else {
       this.mode = 'overview'
@@ -952,6 +1037,10 @@ export class RhineUnifiedStage {
       if (this.coverMaterial && this.overviewCoverTexture) {
         this.coverMaterial.map = this.overviewCoverTexture
         this.coverMaterial.needsUpdate = true
+      }
+      if (this.labelMat && this.overviewLabelTexture) {
+        this.labelMat.map = this.overviewLabelTexture
+        this.labelMat.needsUpdate = true
       }
       this.targetYaw = 0
       this.targetPitch = 0
@@ -976,69 +1065,141 @@ export class RhineUnifiedStage {
       this.flushHeroArt(true)
       return
     }
-    this.scheduleOverviewHeroArt()
+    // Drag/coast: defer until settled. Direct click/key/wheel: stagger cover on next
+    // frame and label on the frame after so selection wave starts at full 60fps.
+    if (this.holdingArchive || this.archiveMomentum !== null) {
+      this.scheduleOverviewHeroArt()
+    } else {
+      this.scheduleNextFrameOverviewArt()
+    }
   }
 
-  private scheduleOverviewHeroArt() {
+  private cancelOverviewArtTimers() {
     window.clearTimeout(this.heroArtTimer)
-    this.heroArtTimer = window.setTimeout(() => {
-      this.heroArtTimer = 0
-      if (this.disposed) return
+    this.heroArtTimer = 0
+    if (this.heroArtRaf) cancelAnimationFrame(this.heroArtRaf)
+    this.heroArtRaf = 0
+    if (this.heroLabelRaf) cancelAnimationFrame(this.heroLabelRaf)
+    this.heroLabelRaf = 0
+  }
+
+  private scheduleNextFrameOverviewArt() {
+    this.cancelOverviewArtTimers()
+    this.heroArtRaf = requestAnimationFrame(() => {
+      this.heroArtRaf = 0
+      if (this.disposed || this.mode !== 'overview') return
       if (this.holdingArchive || this.archiveMomentum !== null) {
         this.scheduleOverviewHeroArt()
         return
       }
-      // Fast 512x368 cover substrate without ctx.filter (<1ms) + label update once settled.
       this.flushHeroArt(false)
-    }, 220)
+    })
+  }
+
+  private scheduleOverviewHeroArt() {
+    this.cancelOverviewArtTimers()
+    this.heroArtTimer = window.setTimeout(() => {
+      this.heroArtTimer = 0
+      if (this.disposed || this.mode !== 'overview') return
+      if (this.holdingArchive || this.archiveMomentum !== null) {
+        this.scheduleOverviewHeroArt()
+        return
+      }
+      this.flushHeroArt(false)
+    }, 180)
+  }
+
+  private drawOverviewCoverNow(info: ArchiveTrackInfo, baseKey: string, img: CoverSource | null) {
+    const imgTag = img ? '1' : '0'
+    const ovKey = `${baseKey}|${imgTag}`
+    if (ovKey !== this.lastDrawnOverviewCoverKey) {
+      this.lastDrawnOverviewCoverKey = ovKey
+      const t0 = performance.now()
+      drawCoverSubstrate(this.overviewCoverCanvas, info, img, true)
+      this.lastDrawCoverMs = performance.now() - t0
+      this.drawCoverCalls++
+      if (this.overviewCoverTexture) this.overviewCoverTexture.needsUpdate = true
+    }
+  }
+
+  private drawOverviewLabelNow(info: ArchiveTrackInfo, baseKey: string, img: CoverSource | null) {
+    const imgTag = img ? '1' : '0'
+    const ovLabelKey = `${baseKey}|${imgTag}`
+    if (ovLabelKey !== this.lastDrawnOverviewLabelKey) {
+      this.lastDrawnOverviewLabelKey = ovLabelKey
+      const t0 = performance.now()
+      drawArchiveLabel(this.overviewLabelCanvas, info, img, true)
+      this.lastDrawLabelMs = performance.now() - t0
+      if (this.overviewLabelTexture) this.overviewLabelTexture.needsUpdate = true
+    }
   }
 
   private flushHeroArt(fullDetailQuality: boolean) {
     const info = this.info
     const baseKey = `${info.index}|${info.name}|${info.singer}|${info.source}|${info.coverUrl ?? ''}`
-    const cached = getCachedCover(info.coverUrl)
     const token = ++this.coverToken
 
-    const renderWithImage = (img: HTMLImageElement | null) => {
-      if (this.disposed) return
-      const imgTag = img ? '1' : '0'
-      const labelKey = `${baseKey}|${imgTag}`
-      if (labelKey !== this.lastDrawnLabelKey) {
-        this.lastDrawnLabelKey = labelKey
-        drawArchiveLabel(this.labelCanvas, info, img)
-        if (this.labelTexture) this.labelTexture.needsUpdate = true
-      }
-      if (fullDetailQuality) {
+    if (fullDetailQuality) {
+      const cached = getCachedCover(info.coverUrl)
+      const renderDetail = (img: HTMLImageElement | null) => {
+        if (this.disposed) return
+        const imgTag = img ? '1' : '0'
+        const labelKey = `${baseKey}|${imgTag}`
+        if (labelKey !== this.lastDrawnLabelKey) {
+          this.lastDrawnLabelKey = labelKey
+          const tl0 = performance.now()
+          drawArchiveLabel(this.labelCanvas, info, img, false)
+          this.lastDrawLabelMs = performance.now() - tl0
+          if (this.labelTexture) this.labelTexture.needsUpdate = true
+        }
         const coverKey = `${baseKey}|${imgTag}`
         if (coverKey !== this.lastDrawnCoverKey) {
           this.lastDrawnCoverKey = coverKey
           this.drawCoverCalls++
+          const tc0 = performance.now()
           drawCoverSubstrate(this.heroCanvas, info, img, false)
+          this.lastDrawCoverMs = performance.now() - tc0
           if (this.coverTexture) this.coverTexture.needsUpdate = true
         }
-      } else {
-        const ovKey = `${baseKey}|${imgTag}`
-        if (ovKey !== this.lastDrawnOverviewCoverKey) {
-          this.lastDrawnOverviewCoverKey = ovKey
-          drawCoverSubstrate(this.overviewCoverCanvas, info, img, true)
-          if (this.overviewCoverTexture) this.overviewCoverTexture.needsUpdate = true
-        }
+        this.heroArtDirty = false
       }
+      if (cached !== undefined) {
+        renderDetail(cached)
+        return
+      }
+      void loadCover(info.coverUrl).then((image) => {
+        if (this.disposed || token !== this.coverToken) return
+        renderDetail(image)
+      })
+      return
+    }
+
+    // Overview path: staggered upload (frame 1: 384×276 cover; frame 2: 512×220 label)
+    const renderOverviewStaggered = (img: CoverSource | null) => {
+      if (this.disposed || this.mode !== 'overview') return
+      this.drawOverviewCoverNow(info, baseKey, img)
+      if (this.heroLabelRaf) cancelAnimationFrame(this.heroLabelRaf)
+      this.heroLabelRaf = requestAnimationFrame(() => {
+        this.heroLabelRaf = 0
+        if (this.disposed || token !== this.coverToken || this.mode !== 'overview') return
+        this.drawOverviewLabelNow(info, baseKey, img)
+      })
       this.heroArtDirty = false
     }
 
-    if (cached !== undefined) {
-      // Cache hit (image or confirmed null): draw exactly once, zero flash/double-upload!
-      renderWithImage(cached)
+    const cachedPreview = getCachedCoverPreview(info.coverUrl)
+    if (cachedPreview !== undefined) {
+      renderOverviewStaggered(cachedPreview)
       return
     }
-    void loadCover(info.coverUrl).then((image) => {
-      if (this.disposed || token !== this.coverToken) return
-      if (this.mode === 'overview' && (this.holdingArchive || this.archiveMomentum !== null)) {
+    // Paint lightweight placeholder instantly if no preview cached yet, then swap when decoded.
+    void loadCoverPreview(info.coverUrl).then((bitmap) => {
+      if (this.disposed || token !== this.coverToken || this.mode !== 'overview') return
+      if (this.holdingArchive || this.archiveMomentum !== null) {
         this.scheduleOverviewHeroArt()
         return
       }
-      renderWithImage(image)
+      renderOverviewStaggered(bitmap)
     })
   }
 
@@ -1169,17 +1330,17 @@ export class RhineUnifiedStage {
   }
 
   private spawnOutgoing(lane: number, row: number, lift: ScalarSpring) {
-    // Lightweight shell-only clone: shares array geometries & opaque materials
-    // so rapid clicking/dragging never allocates 1024px CanvasTextures or extra
-    // transmission shaders on the main thread.
+    // Lightweight shell-only clone: shares array geometries & prewarmed opaque
+    // non-transmissive materials (castShadow = false) so clicking never triggers
+    // GLSL recompilation or extra transmission passes.
     while (this.outgoing.length >= 4) {
       const oldest = this.outgoing.shift()
       if (oldest) this.disposeOutgoing(oldest)
     }
     const group = new THREE.Group()
-    for (const inst of this.arrayMeshes) {
-      const mesh = new THREE.Mesh(inst.geometry, inst.material)
-      mesh.castShadow = inst.castShadow
+    for (const spec of this.outgoingSpecs) {
+      const mesh = new THREE.Mesh(spec.geometry, spec.mat)
+      mesh.castShadow = false
       mesh.receiveShadow = true
       group.add(mesh)
     }
@@ -1624,6 +1785,11 @@ export class RhineUnifiedStage {
       entry.themeAmount.value = amount
       entry.mat.envMapIntensity = THREE.MathUtils.lerp(0.6, 0.34, amount)
     }
+    for (const spec of this.outgoingSpecs) {
+      const light = this.outgoingLightColors.get(spec.name)
+      const dark = this.outgoingDarkColors.get(spec.name)
+      if (light && dark) spec.mat.color.copy(light).lerp(dark, amount)
+    }
   }
 
   private renderFrame() {
@@ -1705,6 +1871,7 @@ export class RhineUnifiedStage {
     }
     const count = this.drawnCells.length
     for (const mesh of this.arrayMeshes) mesh.count = count
+    if (this.arrayHitProxy) this.arrayHitProxy.count = count
     this.arrayMeshes[0].instanceMatrix.needsUpdate = true
   }
 
@@ -1982,7 +2149,15 @@ export class RhineUnifiedStage {
       return
     }
     this.hoverCell = cell ? { ...cell } : null
-    if (!this.hoverCell) this.hideHoverTag()
+    if (!this.hoverCell) {
+      this.hideHoverTag()
+      return
+    }
+    if (this.hoverCell.lane !== this.targetLane || this.hoverCell.row !== this.targetRow) {
+      const laneNorm = wrapIndex(this.hoverCell.lane, CONTENT_LANES)
+      const slotNorm = wrapIndex(this.hoverCell.row, this.periodForLane(laneNorm))
+      this.options.onHoverPrefetch?.(laneNorm, slotNorm)
+    }
   }
 
   private cancelArchivePointer() {
@@ -2177,30 +2352,50 @@ export class RhineUnifiedStage {
   }
 
   private pickPhysicalCell(clientX: number, clientY: number): ArchiveCell | null {
-    if (!this.loaded || !this.arrayMeshes.length) return null
+    if (!this.loaded || !this.arrayHitProxy) return null
     const rect = this.container.getBoundingClientRect()
     if (rect.width <= 0 || rect.height <= 0) return null
+    const t0 = performance.now()
     this.pointerNdc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1)
     this.raycaster.setFromCamera(this.pointerNdc, this.camera)
-    const outgoingGroups = this.outgoing.map(o => o.group)
-    const hits = this.raycaster.intersectObjects([...this.heroHitMeshes, this.arrayMeshes[0], ...outgoingGroups], true)
+
+    // Sync lightweight 12-triangle box proxies against current world transforms.
+    this.hero.updateMatrixWorld()
+    this.arrayGroup.updateMatrixWorld()
+    this.heroHitProxy.matrixWorld.copy(this.hero.matrixWorld)
+    this.arrayHitProxy.matrixWorld.copy(this.arrayGroup.matrixWorld)
+
+    const targets: THREE.Object3D[] = [this.heroHitProxy, this.arrayHitProxy]
+    let bestDist = Infinity
+    let bestCell: ArchiveCell | null = null
+
+    const hits = this.raycaster.intersectObjects(targets, false)
     for (const hit of hits) {
+      if (hit.distance >= bestDist) continue
       if (hit.object.userData.isHero) {
-        return { lane: this.targetLane, row: this.targetRow }
-      }
-      let obj: THREE.Object3D | null = hit.object
-      while (obj) {
-        const outCard = this.outgoing.find(o => o.group === obj)
-        if (outCard) return { lane: outCard.lane, row: outCard.row }
-        obj = obj.parent
+        bestDist = hit.distance
+        bestCell = { lane: this.targetLane, row: this.targetRow }
+        continue
       }
       const id = (hit as THREE.Intersection & { instanceId?: number }).instanceId
       if (id != null && id >= 0 && id < this.drawnCells.length) {
         const cell = this.drawnCells[id]
-        return { lane: cell.lane, row: cell.row }
+        bestDist = hit.distance
+        bestCell = { lane: cell.lane, row: cell.row }
       }
     }
-    return null
+
+    for (const card of this.outgoing) {
+      card.group.updateMatrixWorld()
+      this.outgoingHitProxy.matrixWorld.copy(card.group.matrixWorld)
+      const outHits = this.raycaster.intersectObject(this.outgoingHitProxy, false)
+      if (outHits.length && outHits[0].distance < bestDist) {
+        bestDist = outHits[0].distance
+        bestCell = { lane: card.lane, row: card.row }
+      }
+    }
+    this.lastPickMs = performance.now() - t0
+    return bestCell
   }
 
   // ---------------------------------------------------------------------------
@@ -2270,6 +2465,11 @@ export class RhineUnifiedStage {
       quality: this.qualityPreset,
       msaaSamples: this.composerTarget.samples,
       drawCoverCalls: this.drawCoverCalls,
+      lastPickMs: Number(this.lastPickMs.toFixed(3)),
+      lastDrawCoverMs: Number(this.lastDrawCoverMs.toFixed(3)),
+      lastDrawLabelMs: Number(this.lastDrawLabelMs.toFixed(3)),
+      overviewCoverKey: this.lastDrawnOverviewCoverKey,
+      overviewLabelKey: this.lastDrawnOverviewLabelKey,
       maxFrameMs: Number(this.maxFrameMs.toFixed(2)),
     })
   }
@@ -2302,14 +2502,18 @@ export class RhineUnifiedStage {
     canvas.removeEventListener('wheel', this.onWheelBound)
 
     this.clearOutgoing()
-    window.clearTimeout(this.heroArtTimer)
-    this.heroArtTimer = 0
+    this.cancelOverviewArtTimers()
+    this.arrayHitProxy?.dispose()
+    this.arrayHitProxy = null
+    this.hitProxyGeo.dispose()
+    this.hitProxyMat.dispose()
     this.geometrySet.forEach((geometry) => { geometry.dispose() })
     this.materialSet.forEach((material) => { material.dispose() })
     this.textureSet.forEach((texture) => { texture.dispose() })
     this.geometrySet.clear()
     this.materialSet.clear()
     this.textureSet.clear()
+    this.outgoingSpecs.length = 0
     const env = this.scene.environment
     env?.dispose()
     this.scene.environment = null
@@ -2326,6 +2530,7 @@ export class RhineUnifiedStage {
     this.entries.length = 0
     this.heroHitMeshes = []
     this.labelTexture = null
+    this.overviewLabelTexture = null
     this.labelMat = null
     this.labelPlane = null
     this.coverTexture = null
