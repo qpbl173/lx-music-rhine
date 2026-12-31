@@ -253,6 +253,7 @@
       <div class="rhine-stage__meta">
         <div class="rhine-stage__now-row">
           <div class="rhine-micro-player" role="group" aria-label="快捷播控">
+            <RhineVolumeMini />
             <button type="button" class="rhine-micro-player__btn" title="上一首" aria-label="上一首" :disabled="!hasTrack" @click="playPrev()">
               <svg viewBox="0 0 1024 1024" width="11" height="11" fill="currentColor"><use xlink:href="#icon-prevMusic" /></svg>
             </button>
@@ -263,7 +264,6 @@
             <button type="button" class="rhine-micro-player__btn" title="下一首" aria-label="下一首" :disabled="!hasTrack" @click="playNext()">
               <svg viewBox="0 0 1024 1024" width="11" height="11" fill="currentColor"><use xlink:href="#icon-nextMusic" /></svg>
             </button>
-            <RhineVolumeMini />
           </div>
           <button
             v-if="hasTrack"

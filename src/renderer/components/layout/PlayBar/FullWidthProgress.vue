@@ -18,9 +18,9 @@
     </div>
     <div :class="$style.timeContent">
       <template v-if="rhineState.enabled">
-        <RhineNumber class="rhine-time" :value="nowPlayTimeStr" :duration="420" />
+        <span class="rhine-time">{{ nowPlayTimeStr }}</span>
         <span :class="$style.timeSep">/</span>
-        <RhineNumber class="rhine-time" :value="maxPlayTimeStr" :duration="420" />
+        <span class="rhine-time">{{ maxPlayTimeStr }}</span>
       </template>
       <template v-else>
         <span>{{ nowPlayTimeStr }}</span>
@@ -58,7 +58,6 @@ import { computed } from '@common/utils/vueTools'
 import { useRouter } from '@common/utils/vueRouter'
 import { clipboardWriteText } from '@common/utils/electron'
 import ControlBtns from './ControlBtns.vue'
-import RhineNumber from '@renderer/rhine/components/RhineNumber.vue'
 import RhineReveal from '@renderer/rhine/components/RhineReveal.vue'
 import { rhineState } from '@renderer/rhine/theme'
 // import PlayProgress from './PlayProgress'
@@ -85,7 +84,6 @@ export default {
   name: 'CorePlayBar',
   components: {
     ControlBtns,
-    RhineNumber,
     RhineReveal,
     // PlayProgress,
   },

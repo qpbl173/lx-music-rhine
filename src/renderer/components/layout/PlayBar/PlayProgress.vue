@@ -2,9 +2,9 @@
   <div :class="$style.content" @click="handleShowPopup" @mouseenter="handlMsEnter" @mouseleave="handlMsLeave">
     <div ref="dom_btn" :class="$style.timeContent">
       <template v-if="rhineState.enabled">
-        <RhineNumber class="rhine-time" :value="nowPlayTimeStr" :duration="420" />
+        <span class="rhine-time">{{ nowPlayTimeStr }}</span>
         <span :class="$style.timeSep">/</span>
-        <RhineNumber class="rhine-time" :value="maxPlayTimeStr" :duration="420" />
+        <span class="rhine-time">{{ maxPlayTimeStr }}</span>
       </template>
       <template v-else>
         <span>{{ nowPlayTimeStr }}</span>
@@ -26,12 +26,10 @@
 <script>
 import { ref } from '@common/utils/vueTools'
 import usePlayProgress from '@renderer/utils/compositions/usePlayProgress'
-import RhineNumber from '@renderer/rhine/components/RhineNumber.vue'
 import { rhineState } from '@renderer/rhine/theme'
 import { isShowPlayerDetail } from '@renderer/store/player/state'
 
 export default {
-  components: { RhineNumber },
   setup() {
     const visible = ref(false)
     const visibleProgress = ref(false)
